@@ -94,8 +94,11 @@ const conteoVacio = (): ConteoEstados =>
  *  - El terapeuta es el dueño del horario de la cita.
  *  - Se incluyen todos los terapeutas activos (aunque tengan 0 citas) y los inactivos que sí tengan citas.
  *  - `total` cuenta todas las citas del periodo, incluidas las CANCELADAS (que se reportan aparte en `porEstado`).
+ *  - `pacientes`: pacientes ACTIVOS con su terapeuta asignado (`paciente.idTerapeuta`) y, dentro del periodo,
+ *    cuántas citas ATENDIDAS y cuántas INASISTENCIAS tuvieron. El frontend los filtra por el terapeuta elegido en la gráfica.
  *
- * @returns `{ desde, hasta, total, porEstado, terapeutas: [{ idTerapeuta, nombre, aPaterno, aMaterno, activo, total, porEstado }] }`
+ * @returns `{ desde, hasta, total, porEstado, terapeutas: [{ idTerapeuta, nombre, aPaterno, aMaterno, activo, total, porEstado }],
+ *            pacientes: [{ idPaciente, nombre, aPaterno, aMaterno, idTerapeuta, atendidas, inasistencias }] }`
  */
 export const getReporteCitas = async (req: Request, res: Response) => {
     const desde = fechaISOaUTC(req.query.desde);
@@ -108,13 +111,28 @@ export const getReporteCitas = async (req: Request, res: Response) => {
     }
 
     try {
-        const [citas, terapeutas] = await Promise.all([
+        const [citas, terapeutas, pacientesActivos] = await Promise.all([
             prisma.cita.findMany({
                 where: { slotdisponibilidad: { fecha: { gte: desde, lte: hasta } } },
-                select: { estado: true, slotdisponibilidad: { select: { idTerapeuta: true } } }
+                select: { estado: true, idPaciente: true, slotdisponibilidad: { select: { idTerapeuta: true } } }
             }),
-            prisma.terapeuta.findMany({ orderBy: [{ nombre: 'asc' }, { aPaterno: 'asc' }] })
+            prisma.terapeuta.findMany({ orderBy: [{ nombre: 'asc' }, { aPaterno: 'asc' }] }),
+            prisma.paciente.findMany({
+                where: { estado: true },
+                select: { idPaciente: true, nombre: true, aPaterno: true, aMaterno: true, idTerapeuta: true },
+                orderBy: [{ nombre: 'asc' }, { aPaterno: 'asc' }]
+            })
         ]);
+
+        // Asistencias (ATENDIDA) e inasistencias por paciente dentro del periodo
+        const porPaciente = new Map<number, { atendidas: number; inasistencias: number }>();
+        citas.forEach((c) => {
+            if (c.estado !== 'ATENDIDA' && c.estado !== 'INASISTENCIA') return;
+            if (!porPaciente.has(c.idPaciente)) porPaciente.set(c.idPaciente, { atendidas: 0, inasistencias: 0 });
+            const fila = porPaciente.get(c.idPaciente)!;
+            if (c.estado === 'ATENDIDA') fila.atendidas += 1;
+            else fila.inasistencias += 1;
+        });
 
         const porTerapeuta = new Map<number, { total: number; porEstado: ConteoEstados }>();
         const porEstado = conteoVacio();
@@ -145,7 +163,8 @@ export const getReporteCitas = async (req: Request, res: Response) => {
                     activo: t.activo,
                     ...(porTerapeuta.get(t.idTerapeuta) ?? { total: 0, porEstado: conteoVacio() })
                 }))
-                .sort((a, b) => b.total - a.total)
+                .sort((a, b) => b.total - a.total),
+            pacientes: pacientesActivos.map((p) => ({ ...p, ...(porPaciente.get(p.idPaciente) ?? { atendidas: 0, inasistencias: 0 }) }))
         });
     } catch (error) {
         console.error('Error al generar reporte de citas:', error);

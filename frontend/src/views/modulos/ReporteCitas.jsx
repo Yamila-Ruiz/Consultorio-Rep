@@ -1,19 +1,20 @@
 /**
  * @file ReporteCitas.jsx
  * @description Pestaña "Citas" del módulo Reportes (Administrador): conteo de citas por terapeuta en un periodo,
- * con dos gráficas y una tabla de respaldo.
+ * con una gráfica y una tabla de pacientes.
  *
  *  1. Barras horizontales: total de citas por terapeuta (una sola serie, un solo color).
- *  2. Barras apiladas: el mismo total desglosado por estado de la cita.
- *  3. Tabla: los mismos números (vista accesible e imprimible).
+ *  2. Tabla de PACIENTES activos con sus citas ATENDIDAS e INASISTENCIAS del periodo. Al hacer clic en un terapeuta
+ *     de la gráfica la tabla se filtra a los pacientes cuyo `idTerapeuta` (terapeuta asignado) es el seleccionado.
  *
  * El periodo se toma por la FECHA DEL HORARIO de la cita (no por la fecha en que se agendó).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     Alert,
     Box,
     Button,
+    Chip,
     Paper,
     Stack,
     Table,
@@ -29,18 +30,8 @@ import {
 import { API_URL } from '../../utils/session.js';
 import { fechaLocalISO, nombreCompleto } from '../../utils/formato.js';
 
-/**
- * 🎨 Colores de las gráficas. Paleta categórica validada (distinguible con daltonismo, orden fijo):
- * el color sigue al ESTADO, nunca a su posición en la barra. Cambia aquí los tonos si lo necesitas.
- */
+/** 🎨 Color de las barras de la gráfica "Citas por terapeuta". Cambia aquí el tono si lo necesitas. */
 const COLOR_TOTAL = '#257de0';
-const ESTADOS = [
-    { clave: 'AGENDADA', color: '#257de0' },
-    { clave: 'CONFIRMADA', color: '#f47230' },
-    { clave: 'ATENDIDA', color: '#00b894' },
-    { clave: 'INASISTENCIA', color: '#f2a600' },
-    { clave: 'CANCELADA', color: '#ee7fac' }
-];
 
 /** Atajos de periodo: cada uno devuelve `{ desde, hasta }` en `YYYY-MM-DD`. */
 const ATAJOS = [
@@ -99,23 +90,57 @@ const TextoTooltip = ({ titulo, filas }) => (
 
 /**
  * Gráfica 1: total de citas por terapeuta (barras horizontales, valor rotulado al final de cada barra).
- * @param {{ filas: Array<{ idTerapeuta: number, total: number }>, maximo: number }} props
+ * Cada fila es seleccionable: al hacer clic filtra la tabla de pacientes por ese terapeuta (otro clic quita el filtro).
+ * @param {{ filas: Array<{ idTerapeuta: number, total: number }>, maximo: number,
+ *           seleccionado: number|null, onSeleccionar: (id: number|null) => void }} props
  */
-function GraficaTotales({ filas, maximo }) {
+function GraficaTotales({ filas, maximo, seleccionado, onSeleccionar }) {
     return (
-        <Stack spacing={1.25}>
+        <Stack spacing={0.5}>
             {filas.map((t) => (
-                <Stack key={t.idTerapeuta} direction="row" alignItems="center" spacing={1.5}>
+                <Stack
+                    key={t.idTerapeuta}
+                    direction="row"
+                    alignItems="center"
+                    spacing={1.5}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={seleccionado === t.idTerapeuta}
+                    onClick={() => onSeleccionar(seleccionado === t.idTerapeuta ? null : t.idTerapeuta)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSeleccionar(seleccionado === t.idTerapeuta ? null : t.idTerapeuta);
+                        }
+                    }}
+                    sx={{
+                        px: 1,
+                        borderRadius: 1,
+                        cursor: 'pointer',
+                        bgcolor: seleccionado === t.idTerapeuta ? 'primary.light' : 'transparent',
+                        // Si hay un terapeuta elegido, los demás se atenúan (el color de la barra no cambia)
+                        opacity: seleccionado && seleccionado !== t.idTerapeuta ? 0.45 : 1,
+                        '&:hover': { bgcolor: 'grey.100' }
+                    }}
+                >
                     <Typography variant="body2" sx={{ width: 200, flexShrink: 0 }} noWrap title={nombreCompleto(t)}>
                         {nombreCompleto(t)}
                     </Typography>
                     <Tooltip
-                        title={<TextoTooltip titulo={nombreCompleto(t)} filas={[['Total de citas', t.total]]} />}
+                        title={
+                            <TextoTooltip
+                                titulo={nombreCompleto(t)}
+                                filas={[
+                                    ['Total de citas', t.total],
+                                    ['Clic', seleccionado === t.idTerapeuta ? 'quitar filtro' : 'ver sus pacientes']
+                                ]}
+                            />
+                        }
                         placement="top"
                         arrow
                     >
                         {/* Zona de hover más grande que la barra */}
-                        <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', py: 0.5, cursor: 'default' }}>
+                        <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', py: 0.75 }}>
                             <Box
                                 sx={{
                                     height: 16,
@@ -137,74 +162,6 @@ function GraficaTotales({ filas, maximo }) {
 }
 
 /**
- * Gráfica 2: citas por terapeuta desglosadas por estado (barras apiladas con separación de 2px entre segmentos).
- * @param {{ filas: Array<{ idTerapeuta: number, total: number, porEstado: Record<string, number> }>, maximo: number }} props
- */
-function GraficaPorEstado({ filas, maximo }) {
-    return (
-        <Box>
-            {/* Leyenda: siempre visible, el color nunca es la única pista (también hay tooltip y tabla) */}
-            <Stack direction="row" flexWrap="wrap" useFlexGap spacing={2} sx={{ mb: 2 }}>
-                {ESTADOS.map((e) => (
-                    <Stack key={e.clave} direction="row" alignItems="center" spacing={0.75}>
-                        <Box sx={{ width: 12, height: 12, borderRadius: '3px', bgcolor: e.color }} />
-                        <Typography variant="caption" color="text.primary">
-                            {e.clave}
-                        </Typography>
-                    </Stack>
-                ))}
-            </Stack>
-            <Stack spacing={1.25}>
-                {filas.map((t) => {
-                    const segmentos = ESTADOS.filter((e) => t.porEstado[e.clave] > 0);
-                    return (
-                        <Stack key={t.idTerapeuta} direction="row" alignItems="center" spacing={1.5}>
-                            <Typography variant="body2" sx={{ width: 200, flexShrink: 0 }} noWrap title={nombreCompleto(t)}>
-                                {nombreCompleto(t)}
-                            </Typography>
-                            <Box sx={{ flex: 1, display: 'flex', alignItems: 'center' }}>
-                                <Box sx={{ display: 'flex', gap: '2px', width: `${maximo ? (t.total / maximo) * 100 : 0}%` }}>
-                                    {segmentos.map((e, i) => (
-                                        <Tooltip
-                                            key={e.clave}
-                                            arrow
-                                            placement="top"
-                                            title={
-                                                <TextoTooltip
-                                                    titulo={nombreCompleto(t)}
-                                                    filas={[
-                                                        [e.clave, t.porEstado[e.clave]],
-                                                        ['Total de citas', t.total]
-                                                    ]}
-                                                />
-                                            }
-                                        >
-                                            <Box sx={{ flexGrow: t.porEstado[e.clave], flexBasis: 0, py: 0.5, cursor: 'default' }}>
-                                                <Box
-                                                    sx={{
-                                                        height: 16,
-                                                        minWidth: 4,
-                                                        bgcolor: e.color,
-                                                        borderRadius: i === segmentos.length - 1 ? '0 4px 4px 0' : 0
-                                                    }}
-                                                />
-                                            </Box>
-                                        </Tooltip>
-                                    ))}
-                                </Box>
-                                <Typography variant="body2" fontWeight={700} sx={{ ml: 1 }}>
-                                    {t.total}
-                                </Typography>
-                            </Box>
-                        </Stack>
-                    );
-                })}
-            </Stack>
-        </Box>
-    );
-}
-
-/**
  * Pestaña de reporte de citas por terapeuta y periodo.
  */
 export default function ReporteCitas() {
@@ -212,6 +169,8 @@ export default function ReporteCitas() {
     const [reporte, setReporte] = useState(null);
     const [error, setError] = useState('');
     const [cargando, setCargando] = useState(false);
+    /** Terapeuta elegido en la gráfica "Citas por terapeuta" (`null` = todos los pacientes). */
+    const [idTerapeutaSel, setIdTerapeutaSel] = useState(null);
 
     /** Consulta `GET /reportes/citas` para el periodo seleccionado. */
     const cargar = useCallback(async ({ desde, hasta }) => {
@@ -240,6 +199,16 @@ export default function ReporteCitas() {
 
     const filas = reporte?.terapeutas ?? [];
     const maximo = Math.max(0, ...filas.map((t) => t.total));
+    const terapeutaSel = filas.find((t) => t.idTerapeuta === idTerapeutaSel) || null;
+
+    /** Nombre del terapeuta asignado, por id (para la tabla sin filtro). */
+    const nombrePorTerapeuta = useMemo(() => new Map(filas.map((t) => [t.idTerapeuta, nombreCompleto(t)])), [filas]);
+
+    /** Pacientes activos, filtrados por el terapeuta asignado si hay uno seleccionado en la gráfica. */
+    const pacientes = useMemo(() => {
+        const lista = reporte?.pacientes ?? [];
+        return idTerapeutaSel ? lista.filter((p) => p.idTerapeuta === idTerapeutaSel) : lista;
+    }, [reporte, idTerapeutaSel]);
 
     return (
         <Box>
@@ -309,68 +278,65 @@ export default function ReporteCitas() {
             )}
 
             {reporte && reporte.total > 0 && (
-                <Stack direction={{ xs: 'column', lg: 'row' }} spacing={3} sx={{ mb: 3 }}>
-                    <Paper variant="outlined" sx={{ p: 2.5, flex: 1 }}>
-                        <Typography variant="h4" sx={{ mb: 2 }}>
-                            Citas por terapeuta
-                        </Typography>
-                        <GraficaTotales filas={filas} maximo={maximo} />
-                    </Paper>
-                    <Paper variant="outlined" sx={{ p: 2.5, flex: 1 }}>
-                        <Typography variant="h4" sx={{ mb: 2 }}>
-                            Citas por terapeuta y estado
-                        </Typography>
-                        <GraficaPorEstado filas={filas} maximo={maximo} />
-                    </Paper>
-                </Stack>
+                <Paper variant="outlined" sx={{ p: 2.5, mb: 3 }}>
+                    <Typography variant="h4" sx={{ mb: 2 }}>
+                        Citas por terapeuta
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+                        Haz clic en un terapeuta para ver solo sus pacientes en la tabla.
+                    </Typography>
+                    <GraficaTotales filas={filas} maximo={maximo} seleccionado={idTerapeutaSel} onSeleccionar={setIdTerapeutaSel} />
+                </Paper>
             )}
 
+            {/* Tabla de pacientes: conteo de ASISTENCIAS (citas ATENDIDAS) e INASISTENCIAS del periodo */}
+            <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1.5 }}>
+                <Typography variant="h4">
+                    {terapeutaSel ? `Pacientes de ${nombreCompleto(terapeutaSel)}` : 'Pacientes activos'}
+                    {` (${pacientes.length})`}
+                </Typography>
+                {terapeutaSel && (
+                    <Chip
+                        size="small"
+                        label="Quitar filtro"
+                        onDelete={() => setIdTerapeutaSel(null)}
+                        onClick={() => setIdTerapeutaSel(null)}
+                    />
+                )}
+            </Stack>
             <TableContainer component={Paper} variant="outlined">
                 <Table size="small">
                     <TableHead>
                         <TableRow>
                             <TableCell>
-                                <strong>Terapeuta</strong>
+                                <strong>Paciente</strong>
                             </TableCell>
-                            {ESTADOS.map((e) => (
-                                <TableCell key={e.clave} align="right">
-                                    <strong>{e.clave}</strong>
+                            {!terapeutaSel && (
+                                <TableCell>
+                                    <strong>Terapeuta asignado</strong>
                                 </TableCell>
-                            ))}
+                            )}
                             <TableCell align="right">
-                                <strong>Total</strong>
+                                <strong>Citas atendidas</strong>
+                            </TableCell>
+                            <TableCell align="right">
+                                <strong>Inasistencias</strong>
                             </TableCell>
                         </TableRow>
                     </TableHead>
                     <TableBody>
-                        {filas.map((t) => (
-                            <TableRow key={t.idTerapeuta}>
-                                <TableCell>
-                                    {nombreCompleto(t)}
-                                    {!t.activo && ' (BAJA)'}
-                                </TableCell>
-                                {ESTADOS.map((e) => (
-                                    <TableCell key={e.clave} align="right">
-                                        {t.porEstado[e.clave]}
-                                    </TableCell>
-                                ))}
-                                <TableCell align="right">
-                                    <strong>{t.total}</strong>
-                                </TableCell>
+                        {pacientes.map((p) => (
+                            <TableRow key={p.idPaciente}>
+                                <TableCell>{nombreCompleto(p)}</TableCell>
+                                {!terapeutaSel && <TableCell>{nombrePorTerapeuta.get(p.idTerapeuta) || '—'}</TableCell>}
+                                <TableCell align="right">{p.atendidas}</TableCell>
+                                <TableCell align="right">{p.inasistencias}</TableCell>
                             </TableRow>
                         ))}
-                        {reporte && (
-                            <TableRow sx={{ bgcolor: 'grey.50' }}>
-                                <TableCell>
-                                    <strong>Total</strong>
-                                </TableCell>
-                                {ESTADOS.map((e) => (
-                                    <TableCell key={e.clave} align="right">
-                                        <strong>{reporte.porEstado[e.clave]}</strong>
-                                    </TableCell>
-                                ))}
-                                <TableCell align="right">
-                                    <strong>{reporte.total}</strong>
+                        {reporte && pacientes.length === 0 && (
+                            <TableRow>
+                                <TableCell colSpan={terapeutaSel ? 3 : 4} align="center">
+                                    {terapeutaSel ? 'Este terapeuta no tiene pacientes activos asignados.' : 'No hay pacientes activos.'}
                                 </TableCell>
                             </TableRow>
                         )}

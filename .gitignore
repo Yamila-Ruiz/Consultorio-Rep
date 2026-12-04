@@ -1,0 +1,22 @@
+# Dependencias: se regeneran con `npm install` en backend/ y frontend/
+node_modules/
+
+# Variables de entorno (credenciales de la base de datos). Usa backend/.env.example como plantilla.
+.env
+.env.*
+!.env.example
+
+# Compilados y cachés
+dist/
+build/
+.vite/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Archivos del sistema / editor locales
+.DS_Store
+Thumbs.db
+.idea/workspace.xml
+.idea/shelf/

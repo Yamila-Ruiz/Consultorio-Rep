@@ -14,6 +14,7 @@ import {
     Alert,
     Box,
     Button,
+    MenuItem,
     Paper,
     Stack,
     Table,
@@ -39,7 +40,8 @@ const ESTADOS = [
     { clave: 'CONFIRMADA', color: '#f47230' },
     { clave: 'ATENDIDA', color: '#00b894' },
     { clave: 'INASISTENCIA', color: '#f2a600' },
-    { clave: 'CANCELADA', color: '#ee7fac' }
+    { clave: 'CANCELADA', color: '#ee7fac' },
+    { clave: 'REAGENDADA', color: '#8055c8' }
 ];
 
 /** Atajos de periodo: cada uno devuelve `{ desde, hasta }` en `YYYY-MM-DD`. */
@@ -210,35 +212,41 @@ function GraficaPorEstado({ filas, maximo }) {
 export default function ReporteCitas() {
     const [periodo, setPeriodo] = useState(() => ATAJOS[0].rango());
     const [reporte, setReporte] = useState(null);
+    const [idTerapeuta, setIdTerapeuta] = useState('');
     const [error, setError] = useState('');
     const [cargando, setCargando] = useState(false);
 
     /** Consulta `GET /reportes/citas` para el periodo seleccionado. */
-    const cargar = useCallback(async ({ desde, hasta }) => {
-        if (!desde || !hasta) return;
-        if (desde > hasta) {
-            setError('La fecha inicial no puede ser mayor a la final.');
+    const cargar = useCallback(async ({ desde, hasta }, signal) => {
+        setError('');
+        if (!desde || !hasta || desde > hasta) {
+            setCargando(false);
+            if (desde && hasta) setError('La fecha inicial no puede ser mayor a la final.');
             return;
         }
         setCargando(true);
-        setError('');
         try {
-            const res = await fetch(`${API_URL}/reportes/citas?desde=${desde}&hasta=${hasta}`);
+            const res = await fetch(`${API_URL}/reportes/citas?desde=${desde}&hasta=${hasta}`, { signal });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'No se pudo generar el reporte de citas.');
-            setReporte(data);
+            if (!signal.aborted) setReporte(data);
         } catch (e) {
-            setError(e.message);
+            if (!signal.aborted) setError(e.message);
         } finally {
-            setCargando(false);
+            if (!signal.aborted) setCargando(false);
         }
     }, []);
 
     useEffect(() => {
-        cargar(periodo);
+        const peticion = new AbortController();
+        cargar(periodo, peticion.signal);
+        return () => peticion.abort();
     }, [periodo, cargar]);
 
-    const filas = reporte?.terapeutas ?? [];
+    const reporteActual = reporte?.desde === periodo.desde && reporte?.hasta === periodo.hasta ? reporte : null;
+    const filas = reporteActual?.terapeutas ?? [];
+    const terapeutaElegido = filas.find((t) => String(t.idTerapeuta) === idTerapeuta);
+    const atendidas = (terapeutaElegido ?? reporteActual)?.porEstado.ATENDIDA ?? 0;
     const maximo = Math.max(0, ...filas.map((t) => t.total));
 
     return (
@@ -284,13 +292,13 @@ export default function ReporteCitas() {
 
                     <Paper
                         variant="outlined"
-                        sx={{ px: 2.5, py: 1.25, bgcolor: 'primary.light', borderColor: 'primary.main', flexShrink: 0 }}
+                        sx={{ px: 2.5, py: 1.25, bgcolor: 'primary.light', borderColor: 'primary.main' }}
                     >
                         <Typography variant="caption" color="primary.800" fontWeight={700}>
                             TOTAL DE CITAS
                         </Typography>
                         <Typography variant="h3" color="primary.800" fontWeight={800}>
-                            {cargando ? '…' : (reporte?.total ?? 0)}
+                            {cargando ? '…' : (reporteActual?.total ?? 0)}
                         </Typography>
                     </Paper>
                 </Stack>
@@ -302,13 +310,36 @@ export default function ReporteCitas() {
                 </Alert>
             )}
 
-            {reporte && reporte.total === 0 && (
+            <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
+                    <TextField
+                        select
+                        size="small"
+                        label="Terapeuta"
+                        value={terapeutaElegido ? idTerapeuta : ''}
+                        onChange={(e) => setIdTerapeuta(e.target.value)}
+                        sx={{ minWidth: 220 }}
+                    >
+                        <MenuItem value="">Todos los terapeutas</MenuItem>
+                        {filas.map((t) => (
+                            <MenuItem key={t.idTerapeuta} value={String(t.idTerapeuta)}>
+                                {nombreCompleto(t)}{!t.activo && ' (BAJA)'}
+                            </MenuItem>
+                        ))}
+                    </TextField>
+                    <Typography variant="h4">
+                        Citas atendidas <strong>{cargando || !reporteActual ? '—' : atendidas}</strong>
+                    </Typography>
+                </Stack>
+            </Paper>
+
+            {reporteActual && reporteActual.total === 0 && (
                 <Alert severity="info" sx={{ mb: 2 }}>
                     No hay citas en el periodo seleccionado.
                 </Alert>
             )}
 
-            {reporte && reporte.total > 0 && (
+            {reporteActual && reporteActual.total > 0 && (
                 <Stack direction={{ xs: 'column', lg: 'row' }} spacing={3} sx={{ mb: 3 }}>
                     <Paper variant="outlined" sx={{ p: 2.5, flex: 1 }}>
                         <Typography variant="h4" sx={{ mb: 2 }}>
@@ -359,18 +390,18 @@ export default function ReporteCitas() {
                                 </TableCell>
                             </TableRow>
                         ))}
-                        {reporte && (
+                        {reporteActual && (
                             <TableRow sx={{ bgcolor: 'grey.50' }}>
                                 <TableCell>
                                     <strong>Total</strong>
                                 </TableCell>
                                 {ESTADOS.map((e) => (
                                     <TableCell key={e.clave} align="right">
-                                        <strong>{reporte.porEstado[e.clave]}</strong>
+                                        <strong>{reporteActual.porEstado[e.clave]}</strong>
                                     </TableCell>
                                 ))}
                                 <TableCell align="right">
-                                    <strong>{reporte.total}</strong>
+                                    <strong>{reporteActual.total}</strong>
                                 </TableCell>
                             </TableRow>
                         )}

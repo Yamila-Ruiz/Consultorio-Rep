@@ -51,9 +51,9 @@ const celdasMes = (anio, mes) => {
  *     Nunca se ofrecen horarios de otro terapeuta; el backend también lo valida.
  *  4. El mini-calendario solo habilita días con horarios libres y sirve como filtro ("Ver todos" lo quita).
  *
- * @param {{ open: boolean, idPacienteInicial?: number|string, onClose: () => void, onGuardado?: () => void }} props
+ * Si se recibe `citaReagendar`, se conservan el paciente y el servicio.
  */
-export default function AgendarCitaDialog({ open, idPacienteInicial = '', onClose, onGuardado }) {
+export default function AgendarCitaDialog({ open, idPacienteInicial = '', fechaInicial = '', citaReagendar, onClose, onGuardado }) {
     const [pacientes, setPacientes] = useState([]);
     const [servicios, setServicios] = useState([]);
     const [slots, setSlots] = useState([]);
@@ -88,59 +88,87 @@ export default function AgendarCitaDialog({ open, idPacienteInicial = '', onClos
             .catch(() => setError('No se pudieron cargar pacientes y servicios.'));
     }, [open, idPacienteInicial]);
 
-    const paciente = pacientes.find((p) => String(p.idPaciente) === String(idPaciente));
+    const paciente = pacientes.find((p) => String(p.idPaciente) === String(citaReagendar?.idPaciente ?? idPaciente));
+    const idCitaMovida = citaReagendar?.estado === 'INASISTENCIA' ? undefined : citaReagendar?.idCita;
+    const fechasOcupadas = useMemo(() => new Set(
+        (paciente?.cita ?? [])
+            .filter((cita) => cita.estado !== 'CANCELADA' && cita.idCita !== idCitaMovida && cita.slotdisponibilidad?.fecha)
+            .map((cita) => String(cita.slotdisponibilidad.fecha).slice(0, 10))
+    ), [paciente?.cita, idCitaMovida]);
 
     // Al cambiar de paciente se consultan los horarios libres de SU terapeuta
     useEffect(() => {
-        setDia('');
+        setDia(fechaInicial);
         setIdSlot('');
-        if (!open || !paciente) {
-            setSlots([]);
-            return;
+        setSlots([]);
+        if (!open) return;
+        if (fechaInicial) {
+            const [anio, mesInicial] = fechaInicial.split('-').map(Number);
+            setMes({ anio, mes: mesInicial - 1 });
         }
-        fetch(`${API_URL}/slots?idTerapeuta=${paciente.idTerapeuta}&soloDisponibles=true`)
-            .then((r) => r.json())
+        if (!paciente) return;
+
+        const peticion = new AbortController();
+        fetch(`${API_URL}/slots?idTerapeuta=${paciente.idTerapeuta}&soloDisponibles=true`, { signal: peticion.signal })
+            .then((r) => {
+                if (!r.ok) throw new Error();
+                return r.json();
+            })
             .then((data) => {
+                if (peticion.signal.aborted) return;
                 const desde = mananaISO();
                 const libres = (Array.isArray(data) ? data : []).filter((s) => String(s.fecha).slice(0, 10) >= desde);
                 setSlots(libres);
-                if (libres.length) {
-                    const [a, m] = String(libres[0].fecha).slice(0, 7).split('-').map(Number);
+                const primerElegible = libres.find((s) => !fechasOcupadas.has(String(s.fecha).slice(0, 10)));
+                if (!fechaInicial && primerElegible) {
+                    const [a, m] = String(primerElegible.fecha).slice(0, 7).split('-').map(Number);
                     setMes({ anio: a, mes: m - 1 });
                 }
             })
-            .catch(() => setError('No se pudieron cargar los horarios del terapeuta.'));
-    }, [open, paciente?.idPaciente, paciente?.idTerapeuta]);
+            .catch(() => {
+                if (!peticion.signal.aborted) setError('No se pudieron cargar los horarios del terapeuta.');
+            });
+        return () => peticion.abort();
+    }, [open, fechaInicial, paciente?.idPaciente, paciente?.idTerapeuta, fechasOcupadas]);
 
-    const diasDisponibles = useMemo(() => new Set(slots.map((s) => String(s.fecha).slice(0, 10))), [slots]);
+    const slotsElegibles = useMemo(() => slots.filter((s) => !fechasOcupadas.has(String(s.fecha).slice(0, 10))), [slots, fechasOcupadas]);
+    const diasDisponibles = useMemo(() => new Set(slotsElegibles.map((s) => String(s.fecha).slice(0, 10))), [slotsElegibles]);
 
     /** Horarios agrupados por fecha `YYYY-MM-DD`; si hay un día elegido en el calendario solo se muestra ese. */
     const gruposPorDia = useMemo(() => {
         const grupos = new Map();
-        slots.forEach((s) => {
+        slotsElegibles.forEach((s) => {
             const iso = String(s.fecha).slice(0, 10);
             if (dia && iso !== dia) return;
             if (!grupos.has(iso)) grupos.set(iso, []);
             grupos.get(iso).push(s);
         });
         return [...grupos.entries()];
-    }, [slots, dia]);
+    }, [slotsElegibles, dia]);
 
     const guardar = async () => {
-        if (!idPaciente || !idServicio || !idSlot) {
-            setError('Selecciona paciente, servicio, día y horario.');
+        if (!idSlot || (!citaReagendar && (!idPaciente || !idServicio))) {
+            setError(citaReagendar ? 'Selecciona un nuevo día y horario.' : 'Selecciona paciente, servicio, día y horario.');
+            return;
+        }
+        if (!slotsElegibles.some((slot) => String(slot.idSlot) === String(idSlot))) {
+            setError('Selecciona un horario disponible.');
             return;
         }
         setGuardando(true);
         setError('');
         try {
-            const res = await fetch(`${API_URL}/citas`, {
-                method: 'POST',
+            const ruta = citaReagendar ? `/citas/${citaReagendar.idCita}/reagendar` : '/citas';
+            const datos = citaReagendar
+                ? { idSlot: Number(idSlot) }
+                : { idPaciente: Number(idPaciente), idServicio: Number(idServicio), idSlot: Number(idSlot), esPrimeraSesion };
+            const res = await fetch(`${API_URL}${ruta}`, {
+                method: citaReagendar ? 'PUT' : 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ idPaciente: Number(idPaciente), idServicio: Number(idServicio), idSlot: Number(idSlot), esPrimeraSesion })
+                body: JSON.stringify(datos)
             });
             const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'No se pudo agendar la cita.');
+            if (!res.ok) throw new Error(data.error || (citaReagendar ? 'No se pudo reagendar la cita.' : 'No se pudo agendar la cita.'));
             onGuardado?.();
             onClose();
         } catch (e) {
@@ -158,28 +186,41 @@ export default function AgendarCitaDialog({ open, idPacienteInicial = '', onClos
 
     return (
         <Dialog open={open} onClose={() => !guardando && onClose()} fullWidth maxWidth="sm">
-            <DialogTitle>Agendar cita</DialogTitle>
+            <DialogTitle>
+                {citaReagendar ? 'Reagendar cita' : 'Agendar cita'}
+                {fechaInicial && ` · ${diaSemanaDDdeMes(new Date(`${fechaInicial}T12:00:00`))}`}
+            </DialogTitle>
             <DialogContent dividers>
                 <Stack spacing={2}>
                     {error && <Alert severity="error">{error}</Alert>}
-                    <TextField select fullWidth label="Paciente" value={idPaciente} onChange={(e) => setIdPaciente(e.target.value)}>
-                        {pacientes.map((p) => (
-                            <MenuItem key={p.idPaciente} value={String(p.idPaciente)}>
-                                {`${p.idPaciente} · ${nombreCompleto(p)} — ${nombreCompleto(p.terapeuta)}`}
-                            </MenuItem>
-                        ))}
-                    </TextField>
-                    <TextField select fullWidth label="Servicio" value={idServicio} onChange={(e) => setIdServicio(e.target.value)}>
-                        {servicios.map((s) => (
-                            <MenuItem key={s.idServicio} value={String(s.idServicio)}>
-                                {`${s.nombre} · $${Number(s.costo).toFixed(2)}`}
-                            </MenuItem>
-                        ))}
-                    </TextField>
-                    <FormControlLabel
-                        control={<Switch checked={esPrimeraSesion} onChange={(e) => setEsPrimeraSesion(e.target.checked)} />}
-                        label="Primera sesión"
-                    />
+                    {citaReagendar ? (
+                        <>
+                            <TextField label="Paciente" value={nombreCompleto(citaReagendar.paciente)} slotProps={{ input: { readOnly: true } }} />
+                            <TextField label="Servicio" value={citaReagendar.servicio?.nombre ?? ''} slotProps={{ input: { readOnly: true } }} />
+                            {pacientes.length > 0 && !paciente && <Alert severity="warning">El paciente no está activo.</Alert>}
+                        </>
+                    ) : (
+                        <>
+                            <TextField select fullWidth label="Paciente" value={idPaciente} onChange={(e) => setIdPaciente(e.target.value)}>
+                                {pacientes.map((p) => (
+                                    <MenuItem key={p.idPaciente} value={String(p.idPaciente)}>
+                                        {`${p.idPaciente} · ${nombreCompleto(p)} — ${nombreCompleto(p.terapeuta)}`}
+                                    </MenuItem>
+                                ))}
+                            </TextField>
+                            <TextField select fullWidth label="Servicio" value={idServicio} onChange={(e) => setIdServicio(e.target.value)}>
+                                {servicios.map((s) => (
+                                    <MenuItem key={s.idServicio} value={String(s.idServicio)}>
+                                        {`${s.nombre} · $${Number(s.costo).toFixed(2)}`}
+                                    </MenuItem>
+                                ))}
+                            </TextField>
+                            <FormControlLabel
+                                control={<Switch checked={esPrimeraSesion} onChange={(e) => setEsPrimeraSesion(e.target.checked)} />}
+                                label="Primera sesión"
+                            />
+                        </>
+                    )}
 
                     {paciente && (
                         <Box>
@@ -205,7 +246,10 @@ export default function AgendarCitaDialog({ open, idPacienteInicial = '', onClos
                                             size="small"
                                             disabled={!diasDisponibles.has(c.iso)}
                                             variant={dia === c.iso ? 'contained' : diasDisponibles.has(c.iso) ? 'outlined' : 'text'}
-                                            onClick={() => setDia(dia === c.iso ? '' : c.iso)}
+                                            onClick={() => {
+                                                setDia(dia === c.iso ? '' : c.iso);
+                                                setIdSlot('');
+                                            }}
                                             sx={{ minWidth: 0, p: 0.5 }}
                                         >
                                             {c.dia}
@@ -223,11 +267,20 @@ export default function AgendarCitaDialog({ open, idPacienteInicial = '', onClos
                         </Box>
                     )}
 
-                    {paciente && slots.length > 0 && (
+                    {paciente && dia && fechasOcupadas.has(dia) && (
+                        <Alert severity="info">El paciente ya tiene una cita para esa fecha.</Alert>
+                    )}
+                    {paciente && slots.length > 0 && slotsElegibles.length === 0 && !fechasOcupadas.has(dia) && (
+                        <Alert severity="info">El paciente ya tiene una cita en cada fecha con horarios libres.</Alert>
+                    )}
+                    {paciente && slotsElegibles.length > 0 && dia && !diasDisponibles.has(dia) && !fechasOcupadas.has(dia) && (
+                        <Alert severity="info">No hay horarios libres para el día seleccionado.</Alert>
+                    )}
+                    {paciente && slotsElegibles.length > 0 && (
                         <Box>
                             <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
                                 <Typography variant="h5">
-                                    {`${slots.length} horario(s) disponible(s) de ${nombreCompleto(paciente.terapeuta)}`}
+                                    {`${dia ? (gruposPorDia[0]?.[1].length ?? 0) : slotsElegibles.length} horario(s) disponible(s) de ${nombreCompleto(paciente.terapeuta)}`}
                                 </Typography>
                                 {dia && (
                                     <Button size="small" onClick={() => setDia('')}>
@@ -266,7 +319,7 @@ export default function AgendarCitaDialog({ open, idPacienteInicial = '', onClos
                     Cancelar
                 </Button>
                 <Button variant="contained" onClick={guardar} disabled={guardando}>
-                    {guardando ? 'Agendando…' : 'Agendar'}
+                    {citaReagendar ? (guardando ? 'Reagendando…' : 'Reagendar') : (guardando ? 'Agendando…' : 'Agendar')}
                 </Button>
             </DialogActions>
         </Dialog>

@@ -6,7 +6,7 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
-import { etiquetaPerfil, generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto, validarContrasenaSegura } from '../utils/nombreUsuario';
+import { esNombrePersonaValido, etiquetaPerfil, generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto, validarContrasenaSegura } from '../utils/nombreUsuario';
 import { hashSha256, verificarContrasena } from '../utils/seguridad';
 
 /**
@@ -96,6 +96,9 @@ export const registrarUsuario = async (req: Request, res: Response) => {
 
     if (!nombreN || !aPaternoN || !aMaternoN) {
         return void res.status(400).json({ error: 'Todos los campos personales son obligatorios' });
+    }
+    if (!esNombrePersonaValido(nombreN) || !esNombrePersonaValido(aPaternoN) || !esNombrePersonaValido(aMaternoN)) {
+        return void res.status(400).json({ error: 'Nombre y apellidos solo pueden contener letras (no se permiten números).' });
     }
     if (!telefono) {
         return void res.status(400).json({ error: 'El teléfono debe tener exactamente 10 dígitos' });

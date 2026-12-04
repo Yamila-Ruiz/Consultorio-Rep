@@ -40,6 +40,7 @@ import {
 import PageCard from '../../components/PageCard.jsx';
 import { apiHeaders, getStoredUser } from '../../utils/session.js';
 import { colorTerapeuta } from '../../utils/colores.js';
+import { esNombrePersonaValido, limpiarSoloNombre } from '../../utils/formato.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
@@ -240,6 +241,10 @@ export default function Pacientes() {
 
         if (!form.nombre.trim() || !form.aPaterno.trim() || !form.aMaterno.trim() || !form.fechaNacimiento || !form.idTerapeuta) {
             setMensaje({ tipo: 'error', texto: 'Todos los campos son obligatorios y no pueden quedar vacíos.' });
+            return;
+        }
+        if (!esNombrePersonaValido(form.nombre) || !esNombrePersonaValido(form.aPaterno) || !esNombrePersonaValido(form.aMaterno)) {
+            setMensaje({ tipo: 'error', texto: 'Nombre y apellidos solo pueden contener letras (no se permiten números).' });
             return;
         }
 
@@ -606,7 +611,7 @@ export default function Pacientes() {
                                     label="Nombre(s)"
                                     inputProps={{ maxLength: 50 }}
                                     value={form.nombre}
-                                    onChange={(e) => setForm({ ...form, nombre: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setForm({ ...form, nombre: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 4 }}>
@@ -616,7 +621,7 @@ export default function Pacientes() {
                                     label="Apellido Paterno"
                                     inputProps={{ maxLength: 50 }}
                                     value={form.aPaterno}
-                                    onChange={(e) => setForm({ ...form, aPaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setForm({ ...form, aPaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 4 }}>
@@ -626,7 +631,7 @@ export default function Pacientes() {
                                     label="Apellido Materno"
                                     inputProps={{ maxLength: 50 }}
                                     value={form.aMaterno}
-                                    onChange={(e) => setForm({ ...form, aMaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setForm({ ...form, aMaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 6 }}>
@@ -635,8 +640,11 @@ export default function Pacientes() {
                                     required
                                     type="date"
                                     label="Fecha de nacimiento"
-                                    InputLabelProps={{ shrink: true }}
-                                    inputProps={limitesFechaNacimiento()}
+                                    slotProps={{
+                                        inputLabel: { shrink: true },
+                                        input: { notched: true },
+                                        htmlInput: limitesFechaNacimiento()
+                                    }}
                                     helperText={`Edad permitida: ${EDAD_MINIMA} a ${EDAD_MAXIMA} años`}
                                     value={form.fechaNacimiento}
                                     onChange={(e) => setForm({ ...form, fechaNacimiento: e.target.value })}
@@ -658,7 +666,7 @@ export default function Pacientes() {
                                     required
                                     type="date"
                                     label="Fecha de registro"
-                                    InputLabelProps={{ shrink: true }}
+                                    slotProps={{ inputLabel: { shrink: true } }}
                                     disabled={!esAdmin}
                                     helperText={esAdmin ? '' : 'Asignada automáticamente; solo el Administrador puede modificarla'}
                                     value={form.fechaRegistro || obtenerFechaLocalISO()}

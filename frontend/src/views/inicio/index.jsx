@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import Grid from '@mui/material/Grid';
@@ -17,7 +17,8 @@ const fechaLegible = (iso) =>
     new Date(`${iso}T12:00:00`).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
 /** Color del chip según el estado de la cita (el chip muestra SOLO el estado). */
-const COLOR_ESTADO = { AGENDADA: 'default', CONFIRMADA: 'info', ATENDIDA: 'success', INASISTENCIA: 'error' };
+const COLOR_ESTADO = { AGENDADA: 'default', CONFIRMADA: 'info', ATENDIDA: 'success', INASISTENCIA: 'error', REAGENDADA: 'secondary' };
+const esPendiente = (cita) => ['AGENDADA', 'CONFIRMADA', 'REAGENDADA'].includes(cita.estado);
 
 /**
  * INICIO de RECEPCIÓN — "Agenda de hoy" (mismo diseño que la versión anterior del sistema).
@@ -80,21 +81,29 @@ export default function Inicio() {
         [citas, hoy]
     );
 
-    /** Agrupación por terapeuta. */
+    /** Agrupación por terapeuta dentro de las citas pendientes y finalizadas. */
     const terapeutasHoy = useMemo(() => {
-        const mapa = new Map();
+        const pendientes = new Map();
+        const finalizadas = new Map();
         citasHoy.forEach((c) => {
             const t = c.slotdisponibilidad?.terapeuta;
             const id = t?.idTerapeuta ?? 'sin-terapeuta';
+            const pendiente = esPendiente(c);
+            const mapa = pendiente ? pendientes : finalizadas;
             if (!mapa.has(id)) mapa.set(id, { terapeuta: t, citas: [] });
             mapa.get(id).citas.push(c);
         });
-        return [...mapa.values()];
+        const gruposFinalizados = [...finalizadas.values()].map((grupo, index) => ({
+            ...grupo,
+            finalizado: true,
+            primeroFinalizado: index === 0
+        }));
+        return [...pendientes.values(), ...gruposFinalizados];
     }, [citasHoy]);
 
     /** ¿La cita está dentro de su bloque horario en este momento? */
     const estaEnCurso = (c) =>
-        minutosActuales >= aMinutos(horaDeSlot(c.slotdisponibilidad?.inicio)) && minutosActuales < aMinutos(horaDeSlot(c.slotdisponibilidad?.fin));
+        esPendiente(c) && minutosActuales >= aMinutos(horaDeSlot(c.slotdisponibilidad?.inicio)) && minutosActuales < aMinutos(horaDeSlot(c.slotdisponibilidad?.fin));
 
     const totalEnCurso = citasHoy.filter(estaEnCurso).length;
 
@@ -122,6 +131,7 @@ export default function Inicio() {
                 ATENDIDA: `Asistencia registrada para ${nombreCompleto(cita.paciente)}.`,
                 INASISTENCIA: `Inasistencia registrada.${generaMulta ? ' Se generó la multa correspondiente.' : ''}`
             };
+            setCitas((actuales) => actuales.map((actual) => actual.idCita === cita.idCita ? { ...actual, estado: d.estado } : actual));
             setMensaje({ tipo: 'success', texto: textos[estado] });
             await cargarDatos();
         } catch (e) {
@@ -181,10 +191,12 @@ export default function Inicio() {
                             </Paper>
                         )}
                         <Stack spacing={2}>
-                            {terapeutasHoy.map(({ terapeuta, citas: citasTerapeuta }) => {
+                            {terapeutasHoy.map(({ terapeuta, citas: citasTerapeuta, finalizado, primeroFinalizado }) => {
                                 const color = colorTerapeuta(terapeuta?.idTerapeuta);
                                 return (
-                                    <Paper key={terapeuta?.idTerapeuta || 'sin-terapeuta'} variant="outlined" sx={{ p: 2, borderLeft: `6px solid ${color.borde}` }}>
+                                    <Fragment key={`${finalizado ? 'finalizadas' : 'pendientes'}-${terapeuta?.idTerapeuta ?? 'sin-terapeuta'}`}>
+                                    {primeroFinalizado && <Typography variant="h6">Citas finalizadas</Typography>}
+                                    <Paper variant="outlined" sx={{ p: 2, borderLeft: `6px solid ${color.borde}` }}>
                                         <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
                                             <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: color.borde }} />
                                             <Typography variant="h6" sx={{ color: color.borde }}>
@@ -194,7 +206,9 @@ export default function Inicio() {
                                         <Stack spacing={1.25}>
                                             {citasTerapeuta.map((c) => {
                                                 const enCurso = estaEnCurso(c);
-                                                const pendiente = c.estado === 'AGENDADA' || c.estado === 'CONFIRMADA';
+                                                const porConfirmar = ['AGENDADA', 'REAGENDADA'].includes(c.estado);
+                                                const pendiente = esPendiente(c);
+                                                const puedeReagendar = pendiente || (c.estado === 'INASISTENCIA' && !c.reagendamiento);
                                                 const puedeCobrar = ['CONFIRMADA', 'ATENDIDA'].includes(c.estado) && !c.pago;
                                                 return (
                                                     <Paper
@@ -222,7 +236,7 @@ export default function Inicio() {
                                                                 </Stack>
                                                             </Box>
                                                             <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}>
-                                                                {c.estado === 'AGENDADA' && (
+                                                                {porConfirmar && (
                                                                     <Button size="small" variant="outlined" onClick={() => actualizarEstado(c, 'CONFIRMADA')}>
                                                                         Confirmar
                                                                     </Button>
@@ -241,6 +255,11 @@ export default function Inicio() {
                                                                 <Button size="small" variant="outlined" onClick={() => setCitaCobro(c)} disabled={!puedeCobrar}>
                                                                     {c.pago ? 'Pago registrado' : 'Registrar pago'}
                                                                 </Button>
+                                                                {puedeReagendar && (
+                                                                    <Button size="small" variant="outlined" onClick={() => setAgendar({ open: true, idPaciente: c.idPaciente, cita: c })}>
+                                                                        Reagendar
+                                                                    </Button>
+                                                                )}
                                                                 <Button size="small" variant="outlined" onClick={() => setAgendar({ open: true, idPaciente: c.idPaciente })}>
                                                                     Agendar nueva cita
                                                                 </Button>
@@ -251,6 +270,7 @@ export default function Inicio() {
                                             })}
                                         </Stack>
                                     </Paper>
+                                    </Fragment>
                                 );
                             })}
                         </Stack>
@@ -270,9 +290,10 @@ export default function Inicio() {
             <AgendarCitaDialog
                 open={agendar.open}
                 idPacienteInicial={agendar.idPaciente}
+                citaReagendar={agendar.cita}
                 onClose={() => setAgendar({ open: false, idPaciente: '' })}
                 onGuardado={() => {
-                    setMensaje({ tipo: 'success', texto: 'Nueva cita agendada conservando el paciente.' });
+                    setMensaje({ tipo: 'success', texto: agendar.cita ? 'Cita reagendada correctamente.' : 'Nueva cita agendada conservando el paciente.' });
                     cargarDatos();
                 }}
             />

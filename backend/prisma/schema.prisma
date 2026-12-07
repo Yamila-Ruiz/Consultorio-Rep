@@ -116,10 +116,11 @@ model pago {
   metodo             pago_metodo
   facturacion        Boolean      @default(false)
   monto              Decimal      @db.Decimal(10, 2)
-  idCita             Int          @unique(map: "UQ_Pago_Cita")
+  /// NULL cuando el pago corresponde al cobro de una MULTA (ligado desde multa.idPago)
+  idCita             Int?         @unique(map: "UQ_Pago_Cita")
   facturacionDetalle facturacion?
   multa              multa[]
-  cita               cita         @relation(fields: [idCita], references: [idCita], onUpdate: Restrict, map: "FK_Pago_Cita")
+  cita               cita?        @relation(fields: [idCita], references: [idCita], onUpdate: Restrict, map: "FK_Pago_Cita")
 }
 
 model facturacion {

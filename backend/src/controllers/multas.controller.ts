@@ -56,16 +56,52 @@ export const createMulta = async (req: Request, res: Response) => {
     }
 };
 
+/** Método de pago en texto → valor del enum `pago_metodo` de Prisma. */
+const METODOS_PAGO: Record<string, 'EFECTIVO' | 'TARJETA_DE_DEBITO' | 'TARJETA_DE_CREDITO' | 'TRANSFERENCIA'> = {
+    EFECTIVO: 'EFECTIVO',
+    'TARJETA DE DEBITO': 'TARJETA_DE_DEBITO',
+    'TARJETA DE CREDITO': 'TARJETA_DE_CREDITO',
+    TRANSFERENCIA: 'TRANSFERENCIA'
+};
+
+/**
+ * PUT /api/multas/:id/pagar   Body: `{ metodoPago }`
+ *
+ * Cobra una multa PENDIENTE y lo registra también en la tabla `pago` (para que aparezca en Pagos y en
+ * los reportes de ingresos). El pago de multa no tiene cita propia (`pago.idCita = NULL`); se liga con
+ * `multa.idPago`. Todo ocurre en una transacción.
+ *
+ * @returns 200 con la multa pagada · 400 método inválido · 404 no existe · 409 la multa no está pendiente.
+ */
 export const pagarMulta = async (req: Request, res: Response) => {
     const id = Number(req.params.id);
-    const metodoPago = String(req.body.metodoPago || 'EFECTIVO').trim().toUpperCase().slice(0, 30);
+    const metodoTexto = String(req.body?.metodoPago || 'EFECTIVO')
+        .trim()
+        .toUpperCase()
+        .replace(/_/g, ' ')
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '');
+    const metodo = METODOS_PAGO[metodoTexto];
+    if (!metodo) return void res.status(400).json({ error: 'Método de pago inválido' });
+
     try {
-        const actualizada = await prisma.multa.update({
-            where: { idMulta: id },
-            data: { estado: 'PAGADA', fechaPago: hoyUTC(), metodoPago }
+        const actualizada = await prisma.$transaction(async (tx) => {
+            const multa = await tx.multa.findUnique({ where: { idMulta: id } });
+            if (!multa) throw Object.assign(new Error('Multa no encontrada'), { status: 404 });
+            if (multa.estado !== 'PENDIENTE') throw Object.assign(new Error('Solo se puede cobrar una multa PENDIENTE.'), { status: 409 });
+
+            const hoy = hoyUTC();
+            const pago = await tx.pago.create({
+                data: { fecha: hoy, metodo, monto: multa.monto, facturacion: false, idCita: null }
+            });
+            return tx.multa.update({
+                where: { idMulta: id },
+                data: { estado: 'PAGADA', fechaPago: hoy, metodoPago: metodoTexto, idPago: pago.idPago }
+            });
         });
         res.json(actualizada);
-    } catch (error) {
+    } catch (error: any) {
+        if (error?.status) return void res.status(error.status).json({ error: error.message });
         console.error('Error al pagar multa:', error);
         res.status(500).json({ error: 'Error al registrar el pago de la multa' });
     }

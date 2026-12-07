@@ -58,7 +58,8 @@ export const getIngresos = async (req: Request, res: Response) => {
                 where,
                 include: {
                     facturacionDetalle: true,
-                    cita: { include: { paciente: true, servicio: true, slotdisponibilidad: { include: { terapeuta: true } } } }
+                    cita: { include: { paciente: true, servicio: true, slotdisponibilidad: { include: { terapeuta: true } } } },
+                    multa: { include: { cita: { include: { paciente: true, servicio: true, slotdisponibilidad: { include: { terapeuta: true } } } } } }
                 },
                 orderBy: [{ fecha: 'desc' }, { idPago: 'desc' }]
             }),
@@ -70,7 +71,8 @@ export const getIngresos = async (req: Request, res: Response) => {
             hasta: aISO(hasta),
             total: Number(agregado._sum.monto ?? 0),
             cantidad: agregado._count._all,
-            pagos: pagos.map((p) => ({ ...p, metodo: p.metodo.replace(/_/g, ' ') })) // método legible, sin "_"
+            // método legible, sin "_"; los cobros de multa se marcan con `esMulta`
+            pagos: pagos.map((p) => ({ ...p, metodo: p.metodo.replace(/_/g, ' '), esMulta: p.multa.length > 0, multa: p.multa[0] ?? null }))
         });
     } catch (error) {
         console.error('Error al generar reporte de ingresos:', error);

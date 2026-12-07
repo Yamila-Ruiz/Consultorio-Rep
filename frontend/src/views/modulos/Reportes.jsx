@@ -24,7 +24,8 @@ import {
 } from '@mui/material';
 import { IconArrowLeft } from '@tabler/icons-react';
 import PageCard from '../../components/PageCard.jsx';
-import { metodoLegible } from '../../utils/formato.js';
+import { citaDePago, metodoLegible } from '../../utils/formato.js';
+import { COLOR_MULTA, estiloFilaMulta } from '../../utils/colores.js';
 import ReporteCitas from './ReporteCitas.jsx';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
@@ -196,11 +197,17 @@ export default function Reportes() {
                             </TableHead>
                             <TableBody>
                                 {pagosFiltrados.map((p) => (
-                                    <TableRow key={p.idPago}>
+                                    <TableRow key={p.idPago} sx={estiloFilaMulta(p)}>
                                         <TableCell>{String(p.fecha).slice(0, 10)}</TableCell>
-                                        <TableCell>{nombreCompleto(p.cita?.paciente) || '—'}</TableCell>
-                                        <TableCell>{nombreCompleto(p.cita?.slotdisponibilidad?.terapeuta) || '—'}</TableCell>
-                                        <TableCell>{(p.cita?.servicio?.nombre || '—').toUpperCase()}</TableCell>
+                                        <TableCell>{nombreCompleto(citaDePago(p)?.paciente) || '—'}</TableCell>
+                                        <TableCell>{nombreCompleto(citaDePago(p)?.slotdisponibilidad?.terapeuta) || '—'}</TableCell>
+                                        <TableCell>
+                                            {p.esMulta ? (
+                                                <Chip size="small" label="MULTA" sx={{ bgcolor: COLOR_MULTA.borde, color: '#fff', fontWeight: 700 }} />
+                                            ) : (
+                                                (p.cita?.servicio?.nombre || '—').toUpperCase()
+                                            )}
+                                        </TableCell>
                                         <TableCell>
                                             <Chip size="small" label={metodoLegible(p.metodo)} />
                                         </TableCell>

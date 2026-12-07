@@ -44,13 +44,15 @@ const limpiarNombreFacturacion = (valor: unknown): string | null => {
 /**
  * GET /api/pagos
  * Lista pagos con su cita, paciente, terapeuta y nombre de facturación. `metodo` se devuelve legible.
+ * Los cobros de MULTA llegan con `esMulta: true` y la multa (con la cita que la originó) en `multa`.
  */
 export const getPagos = async (_req: Request, res: Response) => {
     try {
         const pagos = await prisma.pago.findMany({
             include: {
                 facturacionDetalle: true,
-                cita: { include: { paciente: true, servicio: true, slotdisponibilidad: { include: { terapeuta: true } } } }
+                cita: { include: { paciente: true, servicio: true, slotdisponibilidad: { include: { terapeuta: true } } } },
+                multa: { include: { cita: { include: { paciente: true, servicio: true, slotdisponibilidad: { include: { terapeuta: true } } } } } }
             },
             orderBy: [{ fecha: 'desc' }, { idPago: 'desc' }]
         });
@@ -61,6 +63,8 @@ export const getPagos = async (_req: Request, res: Response) => {
                 metodo: metodoLegible(p.metodo),
                 requiereFactura: p.facturacion,
                 nombreFacturacion: p.facturacionDetalle?.nombreFacturar || null,
+                esMulta: p.multa.length > 0,
+                multa: p.multa[0] ?? null,
                 cita: p.cita ? { ...p.cita, servicio: p.cita.servicio ? { ...p.cita.servicio, precio: p.cita.servicio.costo } : null } : null
             }))
         );

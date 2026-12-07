@@ -26,7 +26,8 @@ import {
     Typography
 } from '@mui/material';
 import PageCard from '../../components/PageCard.jsx';
-import { esNombreFacturacionValido, metodoLegible, METODOS_PAGO, obtenerUltimoNombreFacturacion } from '../../utils/formato.js';
+import { citaDePago, esNombreFacturacionValido, metodoLegible, METODOS_PAGO, obtenerUltimoNombreFacturacion } from '../../utils/formato.js';
+import { COLOR_MULTA, estiloFilaMulta } from '../../utils/colores.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 const nombre = (p) => `${p?.nombre || ''} ${p?.aPaterno || ''} ${p?.aMaterno || ''}`.trim().toUpperCase();
@@ -78,9 +79,9 @@ export default function Pagos() {
     const filtrados = useMemo(
         () =>
             pagos.filter((p) => {
-                const c = p.cita || {};
+                const c = citaDePago(p) || {};
                 const texto =
-                    `${nombre(c.paciente)} ${c.servicio?.nombre || ''} ${c.slotdisponibilidad?.terapeuta ? nombre(c.slotdisponibilidad.terapeuta) : ''} ${p.metodo || ''} ${p.nombreFacturacion || ''}`.toLowerCase();
+                    `${p.esMulta ? 'multa ' : ''}${nombre(c.paciente)} ${c.servicio?.nombre || ''} ${c.slotdisponibilidad?.terapeuta ? nombre(c.slotdisponibilidad.terapeuta) : ''} ${p.metodo || ''} ${p.nombreFacturacion || ''}`.toLowerCase();
                 return texto.includes(busqueda.toLowerCase());
             }),
         [pagos, busqueda]
@@ -245,11 +246,23 @@ export default function Pagos() {
                     </TableHead>
                     <TableBody>
                         {filtrados.map((p) => (
-                            <TableRow key={p.idPago}>
+                            // Los cobros de MULTA se pintan en naranja (ver COLOR_MULTA en utils/colores.js)
+                            <TableRow key={p.idPago} sx={estiloFilaMulta(p)}>
                                 <TableCell>{String(p.fecha).slice(0, 10)}</TableCell>
-                                <TableCell>{nombre(p.cita?.paciente)}</TableCell>
-                                <TableCell>{nombre(p.cita?.slotdisponibilidad?.terapeuta)}</TableCell>
-                                <TableCell>{p.cita?.servicio?.nombre || '—'}</TableCell>
+                                <TableCell>{nombre(citaDePago(p)?.paciente)}</TableCell>
+                                <TableCell>{nombre(citaDePago(p)?.slotdisponibilidad?.terapeuta)}</TableCell>
+                                <TableCell>
+                                    {p.esMulta ? (
+                                        <Chip
+                                            size="small"
+                                            label="MULTA"
+                                            title={`Multa por la cita del ${String(citaDePago(p)?.slotdisponibilidad?.fecha || '').slice(0, 10)}`}
+                                            sx={{ bgcolor: COLOR_MULTA.borde, color: '#fff', fontWeight: 700 }}
+                                        />
+                                    ) : (
+                                        p.cita?.servicio?.nombre || '—'
+                                    )}
+                                </TableCell>
                                 <TableCell>
                                     <Chip size="small" label={metodoLegible(p.metodo)} />
                                 </TableCell>

@@ -114,3 +114,9 @@ export const esNombrePersonaValido = (valor) => {
  * Los registros dados de baja antes de que existiera la columna no la tienen: se muestra "SIN REGISTRO".
  */
 export const fechaBajaTexto = (fechaBaja) => (fechaBaja ? String(fechaBaja).slice(0, 10) : 'SIN REGISTRO');
+
+/**
+ * Cita relacionada con un pago: la propia cita pagada o, si es el cobro de una MULTA,
+ * la cita que originó la multa (el pago de multa no tiene cita propia).
+ */
+export const citaDePago = (pago) => pago?.cita || pago?.multa?.cita || null;

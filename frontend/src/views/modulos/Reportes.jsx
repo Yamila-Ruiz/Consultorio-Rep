@@ -110,11 +110,8 @@ export default function Reportes() {
                     <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
                         <Stack
                             direction={{ xs: 'column', md: 'row' }}
-                            spacing={2}
-                            alignItems={{ md: 'center' }}
-                            justifyContent="space-between"
-                        >
-                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
+                            spacing={2} sx={{ alignItems: { md: 'center' }, justifyContent: 'space-between' }}>
+                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
                                 <FormControl size="small" sx={{ minWidth: 190 }}>
                                     <InputLabel>Consultar por</InputLabel>
                                     <Select label="Consultar por" value={modoFiltro} onChange={(e) => setModoFiltro(e.target.value)}>

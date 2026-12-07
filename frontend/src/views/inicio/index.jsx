@@ -170,7 +170,7 @@ export default function Inicio() {
                             <Typography variant="body2" color="text.secondary">
                                 {fechaLegible(hoy)}
                             </Typography>
-                            <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} sx={{ mt: 2 }}>
+                            <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', mt: 2 }}>
                                 <Chip color="primary" label={`${citasHoy.length} citas`} />
                                 {totalEnCurso > 0 && <Chip color="error" label={`${totalEnCurso} en curso`} />}
                             </Stack>
@@ -197,7 +197,7 @@ export default function Inicio() {
                                     <Fragment key={`${finalizado ? 'finalizadas' : 'pendientes'}-${terapeuta?.idTerapeuta ?? 'sin-terapeuta'}`}>
                                     {primeroFinalizado && <Typography variant="h6">Citas finalizadas</Typography>}
                                     <Paper variant="outlined" sx={{ p: 2, borderLeft: `6px solid ${color.borde}` }}>
-                                        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
+                                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1.5 }}>
                                             <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: color.borde }} />
                                             <Typography variant="h6" sx={{ color: color.borde }}>
                                                 {nombreCompleto(terapeuta) || 'Terapeuta no asignado'}
@@ -221,7 +221,7 @@ export default function Inicio() {
                                                             borderWidth: enCurso ? 2 : 1
                                                         }}
                                                     >
-                                                        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: 'center' }}>
+                                                        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ alignItems: { md: 'center' }, justifyContent: 'space-between' }}>
                                                             <Box sx={{ minWidth: 220 }}>
                                                                 <Typography fontWeight={800}>
                                                                     {horaDeSlot(c.slotdisponibilidad?.inicio)} – {horaDeSlot(c.slotdisponibilidad?.fin)}
@@ -235,7 +235,7 @@ export default function Inicio() {
                                                                     {enCurso && <Chip size="small" color="primary" label="EN CURSO" />}
                                                                 </Stack>
                                                             </Box>
-                                                            <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}>
+                                                            <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
                                                                 {porConfirmar && (
                                                                     <Button size="small" variant="outlined" onClick={() => actualizarEstado(c, 'CONFIRMADA')}>
                                                                         Confirmar

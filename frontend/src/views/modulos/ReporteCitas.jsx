@@ -103,7 +103,7 @@ function GraficaTotales({ filas, maximo, seleccionado, onSeleccionar }) {
                 <Stack
                     key={t.idTerapeuta}
                     direction="row"
-                    alignItems="center"
+                   
                     spacing={1.5}
                     role="button"
                     tabIndex={0}
@@ -115,7 +115,7 @@ function GraficaTotales({ filas, maximo, seleccionado, onSeleccionar }) {
                             onSeleccionar(seleccionado === t.idTerapeuta ? null : t.idTerapeuta);
                         }
                     }}
-                    sx={{
+                    sx={{ alignItems: 'center',
                         px: 1,
                         borderRadius: 1,
                         cursor: 'pointer',
@@ -223,8 +223,8 @@ export default function ReporteCitas() {
         <Box>
             {/* Filtros en una sola fila sobre las gráficas */}
             <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
-                <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} justifyContent="space-between">
-                    <Stack direction={{ xs: 'column', sm: 'row' }} flexWrap="wrap" useFlexGap spacing={2} alignItems={{ sm: 'center' }}>
+                <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: { md: 'center' }, justifyContent: 'space-between' }}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} useFlexGap spacing={2} sx={{ alignItems: { sm: 'center' }, flexWrap: 'wrap' }}>
                         <TextField
                             size="small"
                             type="date"
@@ -241,7 +241,7 @@ export default function ReporteCitas() {
                             value={periodo.hasta}
                             onChange={(e) => setPeriodo((p) => ({ ...p, hasta: e.target.value }))}
                         />
-                        <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}>
+                        <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
                             {ATAJOS.map((a) => {
                                 const r = a.rango();
                                 const activo = r.desde === periodo.desde && r.hasta === periodo.hasta;
@@ -282,7 +282,7 @@ export default function ReporteCitas() {
 
             {/* Selector de terapeuta: mismo filtro que el clic en la gráfica */}
             <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
                     <TextField
                         select
                         size="small"
@@ -324,7 +324,7 @@ export default function ReporteCitas() {
             )}
 
             {/* Tabla de pacientes: conteo de ASISTENCIAS (citas ATENDIDAS) e INASISTENCIAS del periodo */}
-            <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1.5 }}>
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1.5 }}>
                 <Typography variant="h4">
                     {terapeutaSel ? `Pacientes de ${nombreCompleto(terapeutaSel)}` : 'Pacientes activos'}
                     {` (${pacientes.length})`}

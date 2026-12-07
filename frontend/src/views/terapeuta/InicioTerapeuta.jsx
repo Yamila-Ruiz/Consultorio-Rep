@@ -194,7 +194,7 @@ export default function InicioTerapeuta() {
                                     bgcolor: citaActual ? 'primary.light' : 'background.paper'
                                 }}
                             >
-                                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                                     <Typography variant="overline" fontWeight={700} color="primary.800">
                                         CITA ACTUAL (EN CURSO)
                                     </Typography>
@@ -229,7 +229,7 @@ export default function InicioTerapeuta() {
                                     borderLeftColor: 'secondary.main'
                                 }}
                             >
-                                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                                     <Typography variant="overline" fontWeight={700} color="secondary.800">
                                         PRÓXIMA CITA AGENDADA
                                     </Typography>

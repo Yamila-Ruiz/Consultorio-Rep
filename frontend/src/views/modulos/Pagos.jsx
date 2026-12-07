@@ -213,7 +213,7 @@ export default function Pagos() {
                     {exito}
                 </Alert>
             )}
-            <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={2} sx={{ mb: 2 }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ justifyContent: 'space-between', mb: 2 }}>
                 <TextField
                     size="small"
                     fullWidth

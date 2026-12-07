@@ -224,7 +224,7 @@ export default function AgendarCitaDialog({ open, idPacienteInicial = '', fechaI
 
                     {paciente && (
                         <Box>
-                            <Stack direction="row" alignItems="center" justifyContent="space-between">
+                            <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
                                 <IconButton size="small" onClick={() => cambiarMes(-1)}>
                                     <IconChevronLeft size={18} />
                                 </IconButton>
@@ -278,7 +278,7 @@ export default function AgendarCitaDialog({ open, idPacienteInicial = '', fechaI
                     )}
                     {paciente && slotsElegibles.length > 0 && (
                         <Box>
-                            <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+                            <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                                 <Typography variant="h5">
                                     {`${dia ? (gruposPorDia[0]?.[1].length ?? 0) : slotsElegibles.length} horario(s) disponible(s) de ${nombreCompleto(paciente.terapeuta)}`}
                                 </Typography>
@@ -294,7 +294,7 @@ export default function AgendarCitaDialog({ open, idPacienteInicial = '', fechaI
                                         <Typography variant="caption" fontWeight={700} color="text.secondary">
                                             {diaSemanaDDdeMes(new Date(`${iso}T12:00:00`))}
                                         </Typography>
-                                        <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} sx={{ mt: 0.5 }}>
+                                        <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', mt: 0.5 }}>
                                             {lista.map((s) => (
                                                 <Button
                                                     key={s.idSlot}

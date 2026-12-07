@@ -178,7 +178,7 @@ export default function Citas() {
                         {mensaje.texto}
                     </Alert>
                 )}
-                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                     <IconButton onClick={() => cambiarMes(-1)}>
                         <IconChevronLeft />
                     </IconButton>
@@ -187,7 +187,7 @@ export default function Citas() {
                         <IconChevronRight />
                     </IconButton>
                 </Stack>
-                <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} sx={{ mb: 2 }}>
+                <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', mb: 2 }}>
                     {leyenda.map((t) => (
                         <Chip
                             key={t.idTerapeuta}
@@ -280,7 +280,7 @@ export default function Citas() {
                 />
             </PageCard>
             <PageCard title="Historial de citas">
-                <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
+                <Stack direction="row" useFlexGap spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 2 }}>
                     <TextField
                         size="small"
                         label="Paciente"

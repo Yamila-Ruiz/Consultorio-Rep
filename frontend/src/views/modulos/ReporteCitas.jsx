@@ -5,7 +5,8 @@
  *
  *  1. Barras horizontales: total de citas por terapeuta (una sola serie, un solo color).
  *  2. Tabla de PACIENTES activos con sus citas ATENDIDAS e INASISTENCIAS del periodo. Al hacer clic en un terapeuta
- *     de la gráfica la tabla se filtra a los pacientes cuyo `idTerapeuta` (terapeuta asignado) es el seleccionado.
+ *     de la gráfica (o en el selector "Terapeuta") la tabla se filtra a los pacientes cuyo `idTerapeuta`
+ *     (terapeuta asignado) es el seleccionado, y se muestra cuántas citas ATENDIDAS tuvo ese terapeuta.
  *
  * El periodo se toma por la FECHA DEL HORARIO de la cita (no por la fecha en que se agendó).
  */
@@ -15,6 +16,7 @@ import {
     Box,
     Button,
     Chip,
+    MenuItem,
     Paper,
     Stack,
     Table,
@@ -173,42 +175,49 @@ export default function ReporteCitas() {
     const [idTerapeutaSel, setIdTerapeutaSel] = useState(null);
 
     /** Consulta `GET /reportes/citas` para el periodo seleccionado. */
-    const cargar = useCallback(async ({ desde, hasta }) => {
-        if (!desde || !hasta) return;
-        if (desde > hasta) {
-            setError('La fecha inicial no puede ser mayor a la final.');
+    // `signal` cancela la petición anterior si el periodo cambia antes de que responda.
+    const cargar = useCallback(async ({ desde, hasta }, signal) => {
+        setError('');
+        if (!desde || !hasta || desde > hasta) {
+            setCargando(false);
+            if (desde && hasta) setError('La fecha inicial no puede ser mayor a la final.');
             return;
         }
         setCargando(true);
-        setError('');
         try {
-            const res = await fetch(`${API_URL}/reportes/citas?desde=${desde}&hasta=${hasta}`);
+            const res = await fetch(`${API_URL}/reportes/citas?desde=${desde}&hasta=${hasta}`, { signal });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'No se pudo generar el reporte de citas.');
-            setReporte(data);
+            if (!signal.aborted) setReporte(data);
         } catch (e) {
-            setError(e.message);
+            if (!signal.aborted) setError(e.message);
         } finally {
-            setCargando(false);
+            if (!signal.aborted) setCargando(false);
         }
     }, []);
 
     useEffect(() => {
-        cargar(periodo);
+        const peticion = new AbortController();
+        cargar(periodo, peticion.signal);
+        return () => peticion.abort();
     }, [periodo, cargar]);
 
-    const filas = reporte?.terapeutas ?? [];
+    /** Solo se usa el reporte si corresponde al periodo visible (evita mostrar datos de un periodo anterior). */
+    const reporteActual = reporte?.desde === periodo.desde && reporte?.hasta === periodo.hasta ? reporte : null;
+    const filas = reporteActual?.terapeutas ?? [];
     const maximo = Math.max(0, ...filas.map((t) => t.total));
     const terapeutaSel = filas.find((t) => t.idTerapeuta === idTerapeutaSel) || null;
+    /** Citas ATENDIDAS del terapeuta seleccionado, o de todos si no hay selección. */
+    const atendidas = (terapeutaSel ?? reporteActual)?.porEstado.ATENDIDA ?? 0;
 
     /** Nombre del terapeuta asignado, por id (para la tabla sin filtro). */
     const nombrePorTerapeuta = useMemo(() => new Map(filas.map((t) => [t.idTerapeuta, nombreCompleto(t)])), [filas]);
 
     /** Pacientes activos, filtrados por el terapeuta asignado si hay uno seleccionado en la gráfica. */
     const pacientes = useMemo(() => {
-        const lista = reporte?.pacientes ?? [];
+        const lista = reporteActual?.pacientes ?? [];
         return idTerapeutaSel ? lista.filter((p) => p.idTerapeuta === idTerapeutaSel) : lista;
-    }, [reporte, idTerapeutaSel]);
+    }, [reporteActual, idTerapeutaSel]);
 
     return (
         <Box>
@@ -259,7 +268,7 @@ export default function ReporteCitas() {
                             TOTAL DE CITAS
                         </Typography>
                         <Typography variant="h3" color="primary.800" fontWeight={800}>
-                            {cargando ? '…' : (reporte?.total ?? 0)}
+                            {cargando ? '…' : (reporteActual?.total ?? 0)}
                         </Typography>
                     </Paper>
                 </Stack>
@@ -271,13 +280,38 @@ export default function ReporteCitas() {
                 </Alert>
             )}
 
-            {reporte && reporte.total === 0 && (
+            {/* Selector de terapeuta: mismo filtro que el clic en la gráfica */}
+            <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between">
+                    <TextField
+                        select
+                        size="small"
+                        label="Terapeuta"
+                        value={terapeutaSel ? String(idTerapeutaSel) : ''}
+                        onChange={(e) => setIdTerapeutaSel(e.target.value ? Number(e.target.value) : null)}
+                        sx={{ minWidth: 220 }}
+                    >
+                        <MenuItem value="">Todos los terapeutas</MenuItem>
+                        {filas.map((t) => (
+                            <MenuItem key={t.idTerapeuta} value={String(t.idTerapeuta)}>
+                                {nombreCompleto(t)}
+                                {!t.activo && ' (BAJA)'}
+                            </MenuItem>
+                        ))}
+                    </TextField>
+                    <Typography variant="h4">
+                        Citas atendidas <strong>{cargando || !reporteActual ? '—' : atendidas}</strong>
+                    </Typography>
+                </Stack>
+            </Paper>
+
+            {reporteActual && reporteActual.total === 0 && (
                 <Alert severity="info" sx={{ mb: 2 }}>
                     No hay citas en el periodo seleccionado.
                 </Alert>
             )}
 
-            {reporte && reporte.total > 0 && (
+            {reporteActual && reporteActual.total > 0 && (
                 <Paper variant="outlined" sx={{ p: 2.5, mb: 3 }}>
                     <Typography variant="h4" sx={{ mb: 2 }}>
                         Citas por terapeuta
@@ -333,7 +367,7 @@ export default function ReporteCitas() {
                                 <TableCell align="right">{p.inasistencias}</TableCell>
                             </TableRow>
                         ))}
-                        {reporte && pacientes.length === 0 && (
+                        {reporteActual && pacientes.length === 0 && (
                             <TableRow>
                                 <TableCell colSpan={terapeutaSel ? 3 : 4} align="center">
                                     {terapeutaSel ? 'Este terapeuta no tiene pacientes activos asignados.' : 'No hay pacientes activos.'}

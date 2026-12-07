@@ -39,7 +39,7 @@ import {
     IconUserPlus
 } from '@tabler/icons-react';
 import PageCard from '../../components/PageCard.jsx';
-import { previewUsuario, usuarioEnEdicion } from '../../utils/formato.js';
+import { cumplePoliticaPassword, esNombrePersonaValido, limpiarSoloNombre, previewUsuario, usuarioEnEdicion } from '../../utils/formato.js';
 import { getStoredUser } from '../../utils/session.js';
 
 const resumenCitasDeBaja = (citas) =>
@@ -169,6 +169,7 @@ export default function Terapeutas() {
     const [terapeutas, setTerapeutas] = useState([]);
     const [slots, setSlots] = useState([]);
     const [mensaje, setMensaje] = useState({ tipo: '', texto: '' });
+    const [errorModal, setErrorModal] = useState('');
 
     const [filtroSlotTerapeuta, setFiltroSlotTerapeuta] = useState('');
     const [filtroSlotEstado, setFiltroSlotEstado] = useState('TODOS');
@@ -259,6 +260,7 @@ export default function Terapeutas() {
 
     useEffect(() => {
         if (esAdmin && searchParams.get('nuevo') === '1') {
+            setErrorModal('');
             setOpenRegistro(true);
             setSearchParams({});
         }
@@ -267,6 +269,7 @@ export default function Terapeutas() {
     const handleRegistrarTerapeuta = async (e) => {
         e.preventDefault();
         setMensaje({ tipo: '', texto: '' });
+        setErrorModal('');
 
         if (
             !formTerapeuta.nombre.trim() ||
@@ -275,13 +278,29 @@ export default function Terapeutas() {
             !formTerapeuta.especialidad.trim() ||
             !formTerapeuta.contrasena.trim()
         ) {
-            setMensaje({ tipo: 'error', texto: 'Todos los campos son obligatorios y no deben quedar en blanco.' });
+            setErrorModal('Todos los campos son obligatorios y no deben quedar en blanco.');
+            return;
+        }
+        if (
+            !esNombrePersonaValido(formTerapeuta.nombre) ||
+            !esNombrePersonaValido(formTerapeuta.aPaterno) ||
+            !esNombrePersonaValido(formTerapeuta.aMaterno)
+        ) {
+            setErrorModal('Nombre y apellidos solo pueden contener letras (no se permiten números).');
+            return;
+        }
+        if (!/[A-ZÁÉÍÓÚÑ]/.test(formTerapeuta.contrasena)) {
+            setErrorModal('La contraseña debe incluir al menos una letra MAYÚSCULA.');
+            return;
+        }
+        if (!cumplePoliticaPassword(formTerapeuta.contrasena)) {
+            setErrorModal('La contraseña debe incluir al menos una letra MAYÚSCULA y 2 números.');
             return;
         }
 
         const telefonoLimpio = formTerapeuta.contactoTelefonico.replace(/\D/g, '');
         if (telefonoLimpio.length !== 10) {
-            setMensaje({ tipo: 'error', texto: 'El teléfono debe tener exactamente 10 dígitos.' });
+            setErrorModal('El teléfono debe tener exactamente 10 dígitos.');
             return;
         }
 
@@ -305,7 +324,7 @@ export default function Terapeutas() {
             const data = await res.json();
 
             if (!res.ok) {
-                setMensaje({ tipo: 'error', texto: data.error || 'Error al registrar terapeuta' });
+                setErrorModal(data.error || 'Error al registrar terapeuta');
                 return;
             }
 
@@ -313,6 +332,7 @@ export default function Terapeutas() {
                 tipo: 'success',
                 texto: `Terapeuta registrado correctamente. Usuario de acceso: ${data.nombreUsuario || usuarioGenerado}`
             });
+            setErrorModal('');
             setOpenRegistro(false);
             setFormTerapeuta({
                 nombre: '',
@@ -324,13 +344,14 @@ export default function Terapeutas() {
             });
             cargarDatos();
         } catch {
-            setMensaje({ tipo: 'error', texto: 'Error de conexión con el servidor' });
+            setErrorModal('Error de conexión con el servidor');
         }
     };
 
     const handleActualizarTerapeuta = async (e) => {
         e.preventDefault();
         setMensaje({ tipo: '', texto: '' });
+        setErrorModal('');
 
         if (
             !terapeutaEdit.nombre?.trim() ||
@@ -338,13 +359,21 @@ export default function Terapeutas() {
             !terapeutaEdit.aMaterno?.trim() ||
             !terapeutaEdit.especialidad?.trim()
         ) {
-            setMensaje({ tipo: 'error', texto: 'No se puede dejar ningún espacio en blanco al editar.' });
+            setErrorModal('No se puede dejar ningún espacio en blanco al editar.');
+            return;
+        }
+        if (
+            !esNombrePersonaValido(terapeutaEdit.nombre) ||
+            !esNombrePersonaValido(terapeutaEdit.aPaterno) ||
+            !esNombrePersonaValido(terapeutaEdit.aMaterno)
+        ) {
+            setErrorModal('Nombre y apellidos solo pueden contener letras (no se permiten números).');
             return;
         }
 
         const telefonoLimpio = (terapeutaEdit.contactoTelefonico || '').replace(/\D/g, '');
         if (telefonoLimpio.length !== 10) {
-            setMensaje({ tipo: 'error', texto: 'El teléfono debe tener exactamente 10 dígitos.' });
+            setErrorModal('El teléfono debe tener exactamente 10 dígitos.');
             return;
         }
 
@@ -367,7 +396,7 @@ export default function Terapeutas() {
             const data = await res.json();
 
             if (!res.ok) {
-                setMensaje({ tipo: 'error', texto: data.error || 'No se pudo actualizar el terapeuta' });
+                setErrorModal(data.error || 'No se pudo actualizar el terapeuta');
                 return;
             }
 
@@ -375,10 +404,11 @@ export default function Terapeutas() {
                 tipo: 'success',
                 texto: `Datos del terapeuta actualizados (Usuario: ${data.usuario?.nombreUsuario || usuarioActualizado}).` + resumenCitasDeBaja(data.citas)
             });
+            setErrorModal('');
             setOpenEditar(false);
             cargarDatos();
         } catch {
-            setMensaje({ tipo: 'error', texto: 'Error de conexión al actualizar el terapeuta' });
+            setErrorModal('Error de conexión al actualizar el terapeuta');
         }
     };
 
@@ -431,6 +461,7 @@ export default function Terapeutas() {
     };
 
     const abrirModalNuevoSlot = () => {
+        setErrorModal('');
         setFormSlot({
             idTerapeuta: '',
             fecha: obtenerMananaLocalISO(),
@@ -442,13 +473,11 @@ export default function Terapeutas() {
     const handleCrearSlot = async (e) => {
         e.preventDefault();
         setMensaje({ tipo: '', texto: '' });
+        setErrorModal('');
 
         const fechaMinima = obtenerMananaLocalISO();
         if (!formSlot.fecha || formSlot.fecha < fechaMinima) {
-            setMensaje({
-                tipo: 'error',
-                texto: 'Solo puedes registrar horarios a partir de mañana (no en el día actual ni fechas pasadas).'
-            });
+            setErrorModal('Solo puedes registrar horarios a partir de mañana (no en el día actual ni fechas pasadas).');
             return;
         }
 
@@ -468,7 +497,7 @@ export default function Terapeutas() {
             const data = await res.json();
 
             if (!res.ok) {
-                setMensaje({ tipo: 'error', texto: data.error || 'No se pudo registrar el horario' });
+                setErrorModal(data.error || 'No se pudo registrar el horario');
                 return;
             }
 
@@ -476,6 +505,7 @@ export default function Terapeutas() {
                 tipo: 'success',
                 texto: `Horario disponible agregado (${formSlot.inicio} - ${horaFinCalculada})`
             });
+            setErrorModal('');
             setOpenSlot(false);
 
             const [anioStr, mesStr] = formSlot.fecha.split('-');
@@ -484,7 +514,7 @@ export default function Terapeutas() {
 
             cargarDatos();
         } catch {
-            setMensaje({ tipo: 'error', texto: 'Error de conexión al registrar horario' });
+            setErrorModal('Error de conexión al registrar horario');
         }
     };
 
@@ -500,17 +530,18 @@ export default function Terapeutas() {
     const handleGenerarBloquesRecurrentes = async (e) => {
         e.preventDefault();
         setMensaje({ tipo: '', texto: '' });
+        setErrorModal('');
 
         if (!formRecurrente.idTerapeuta) {
-            setMensaje({ tipo: 'error', texto: 'Selecciona un terapeuta.' });
+            setErrorModal('Selecciona un terapeuta.');
             return;
         }
         if (formRecurrente.diasSeleccionados.length === 0) {
-            setMensaje({ tipo: 'error', texto: 'Selecciona al menos un día de la semana.' });
+            setErrorModal('Selecciona al menos un día de la semana.');
             return;
         }
         if (!formRecurrente.fechaFin || formRecurrente.fechaFin < formRecurrente.fechaInicio) {
-            setMensaje({ tipo: 'error', texto: 'La fecha límite debe ser mayor o igual a la fecha de inicio.' });
+            setErrorModal('La fecha límite debe ser mayor o igual a la fecha de inicio.');
             return;
         }
 
@@ -531,7 +562,7 @@ export default function Terapeutas() {
             const data = await res.json();
 
             if (!res.ok) {
-                setMensaje({ tipo: 'warning', texto: data.error || 'No se pudieron generar los bloques.' });
+                setErrorModal(data.error || 'No se pudieron generar los bloques.');
                 return;
             }
 
@@ -539,10 +570,11 @@ export default function Terapeutas() {
                 tipo: 'success',
                 texto: `Se generaron ${data.creados} bloques de disponibilidad (${data.omitidosPorDuplicado} ya existían).`
             });
+            setErrorModal('');
             setOpenRecurrente(false);
             cargarDatos();
         } catch {
-            setMensaje({ tipo: 'error', texto: 'Error de conexión al generar los bloques recurrentes.' });
+            setErrorModal('Error de conexión al generar los bloques recurrentes.');
         } finally {
             setGenerandoBloques(false);
         }
@@ -662,6 +694,7 @@ export default function Terapeutas() {
                                 color="secondary"
                                 startIcon={<IconCalendarRepeat size={18} />}
                                 onClick={() => {
+                                    setErrorModal('');
                                     setFormRecurrente({
                                         idTerapeuta: '',
                                         diasSeleccionados: [1, 2, 3, 4, 5, 6],
@@ -673,7 +706,15 @@ export default function Terapeutas() {
                             >
                                 Bloques Recurrentes
                             </Button>
-                            <Button variant="contained" color="primary" startIcon={<IconUserPlus size={18} />} onClick={() => setOpenRegistro(true)}>
+                            <Button
+                                variant="contained"
+                                color="primary"
+                                startIcon={<IconUserPlus size={18} />}
+                                onClick={() => {
+                                    setErrorModal('');
+                                    setOpenRegistro(true);
+                                }}
+                            >
                                 Registrar Terapeuta
                             </Button>
                         </>
@@ -743,6 +784,7 @@ export default function Terapeutas() {
                                                 size="small"
                                                 color="primary"
                                                 onClick={() => {
+                                                    setErrorModal('');
                                                     setTerapeutaEdit({
                                                         ...t,
                                                         nombre: (t.nombre || '').toUpperCase(),
@@ -1044,6 +1086,11 @@ export default function Terapeutas() {
                 <Box component="form" onSubmit={handleRegistrarTerapeuta}>
                     <DialogTitle>Registrar nuevo terapeuta</DialogTitle>
                     <DialogContent dividers>
+                        {errorModal && (
+                            <Alert severity="error" sx={{ mb: 2 }}>
+                                {errorModal}
+                            </Alert>
+                        )}
                         <Grid container spacing={2} sx={{ mt: 0.5 }}>
                             <Grid size={{ xs: 12, sm: 4 }}>
                                 <TextField
@@ -1052,7 +1099,7 @@ export default function Terapeutas() {
                                     label="Nombre(s)"
                                     inputProps={{ maxLength: 60 }}
                                     value={formTerapeuta.nombre}
-                                    onChange={(e) => setFormTerapeuta({ ...formTerapeuta, nombre: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setFormTerapeuta({ ...formTerapeuta, nombre: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 4 }}>
@@ -1062,7 +1109,7 @@ export default function Terapeutas() {
                                     label="Apellido Paterno"
                                     inputProps={{ maxLength: 60 }}
                                     value={formTerapeuta.aPaterno}
-                                    onChange={(e) => setFormTerapeuta({ ...formTerapeuta, aPaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setFormTerapeuta({ ...formTerapeuta, aPaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 4 }}>
@@ -1072,7 +1119,7 @@ export default function Terapeutas() {
                                     label="Apellido Materno"
                                     inputProps={{ maxLength: 60 }}
                                     value={formTerapeuta.aMaterno}
-                                    onChange={(e) => setFormTerapeuta({ ...formTerapeuta, aMaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setFormTerapeuta({ ...formTerapeuta, aMaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
                             <Grid size={{ xs: 12 }}>
@@ -1111,6 +1158,8 @@ export default function Terapeutas() {
                                     type="password"
                                     label="Contraseña"
                                     inputProps={{ maxLength: 30 }}
+                                    error={Boolean(formTerapeuta.contrasena) && !cumplePoliticaPassword(formTerapeuta.contrasena)}
+                                    helperText="Incluye al menos una letra mayúscula y dos números."
                                     value={formTerapeuta.contrasena}
                                     onChange={(e) => setFormTerapeuta({ ...formTerapeuta, contrasena: e.target.value })}
                                 />
@@ -1132,6 +1181,11 @@ export default function Terapeutas() {
                     <Box component="form" onSubmit={handleActualizarTerapeuta}>
                         <DialogTitle>Actualizar Terapeuta</DialogTitle>
                         <DialogContent dividers>
+                            {errorModal && (
+                                <Alert severity="error" sx={{ mb: 2 }}>
+                                    {errorModal}
+                                </Alert>
+                            )}
                             <Stack spacing={2} sx={{ mt: 1 }}>
                                 <TextField
                                     fullWidth
@@ -1139,7 +1193,7 @@ export default function Terapeutas() {
                                     label="Nombre(s)"
                                     inputProps={{ maxLength: 60 }}
                                     value={terapeutaEdit.nombre || ''}
-                                    onChange={(e) => setTerapeutaEdit({ ...terapeutaEdit, nombre: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setTerapeutaEdit({ ...terapeutaEdit, nombre: limpiarSoloNombre(e.target.value) })}
                                 />
                                 <TextField
                                     fullWidth
@@ -1147,7 +1201,7 @@ export default function Terapeutas() {
                                     label="Apellido Paterno"
                                     inputProps={{ maxLength: 60 }}
                                     value={terapeutaEdit.aPaterno || ''}
-                                    onChange={(e) => setTerapeutaEdit({ ...terapeutaEdit, aPaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setTerapeutaEdit({ ...terapeutaEdit, aPaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                                 <TextField
                                     fullWidth
@@ -1155,7 +1209,7 @@ export default function Terapeutas() {
                                     label="Apellido Materno"
                                     inputProps={{ maxLength: 60 }}
                                     value={terapeutaEdit.aMaterno || ''}
-                                    onChange={(e) => setTerapeutaEdit({ ...terapeutaEdit, aMaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setTerapeutaEdit({ ...terapeutaEdit, aMaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                                 <TextField
                                     fullWidth
@@ -1206,6 +1260,11 @@ export default function Terapeutas() {
                 <Box component="form" onSubmit={handleGenerarBloquesRecurrentes}>
                     <DialogTitle>Generar Bloques de Horarios Recurrentes</DialogTitle>
                     <DialogContent dividers>
+                        {errorModal && (
+                            <Alert severity="error" sx={{ mb: 2 }}>
+                                {errorModal}
+                            </Alert>
+                        )}
                         <Stack spacing={2.5} sx={{ mt: 0.5 }}>
                             <TextField
                                 select
@@ -1252,8 +1311,7 @@ export default function Terapeutas() {
                                         required
                                         type="date"
                                         label="Desde fecha"
-                                        InputLabelProps={{ shrink: true }}
-                                        inputProps={{ min: mananaISO }}
+                                        slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: mananaISO } }}
                                         value={formRecurrente.fechaInicio}
                                         onChange={(e) => setFormRecurrente({ ...formRecurrente, fechaInicio: e.target.value })}
                                     />
@@ -1264,8 +1322,7 @@ export default function Terapeutas() {
                                         required
                                         type="date"
                                         label="Repetir hasta fecha"
-                                        InputLabelProps={{ shrink: true }}
-                                        inputProps={{ min: formRecurrente.fechaInicio || mananaISO }}
+                                        slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: formRecurrente.fechaInicio || mananaISO } }}
                                         value={formRecurrente.fechaFin}
                                         onChange={(e) => setFormRecurrente({ ...formRecurrente, fechaFin: e.target.value })}
                                     />
@@ -1289,6 +1346,11 @@ export default function Terapeutas() {
                 <Box component="form" onSubmit={handleCrearSlot}>
                     <DialogTitle>Agregar Horario Disponible</DialogTitle>
                     <DialogContent dividers>
+                        {errorModal && (
+                            <Alert severity="error" sx={{ mb: 2 }}>
+                                {errorModal}
+                            </Alert>
+                        )}
                         <Stack spacing={2} sx={{ mt: 1 }}>
                             <TextField
                                 select
@@ -1310,8 +1372,7 @@ export default function Terapeutas() {
                                 required
                                 type="date"
                                 label="Fecha"
-                                InputLabelProps={{ shrink: true }}
-                                inputProps={{ min: mananaISO }}
+                                slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: mananaISO } }}
                                 value={formSlot.fecha}
                                 onChange={(e) => setFormSlot({ ...formSlot, fecha: e.target.value })}
                             />

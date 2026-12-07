@@ -6,7 +6,7 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
-import { generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto } from '../utils/nombreUsuario';
+import { esNombrePersonaValido, generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto } from '../utils/nombreUsuario';
 
 /**
  * GET /api/recepcionistas
@@ -48,6 +48,9 @@ export const updateRecepcionista = async (req: Request, res: Response) => {
 
         if (!nuevoNombre || !nuevoAPaterno || !nuevoAMaterno) {
             return void res.status(400).json({ error: 'Ningún campo puede quedar en blanco' });
+        }
+        if (!esNombrePersonaValido(nuevoNombre) || !esNombrePersonaValido(nuevoAPaterno) || !esNombrePersonaValido(nuevoAMaterno)) {
+            return void res.status(400).json({ error: 'Nombre y apellidos solo pueden contener letras (no se permiten números).' });
         }
         if (!nuevoTel) {
             return void res.status(400).json({ error: 'El teléfono debe tener exactamente 10 dígitos' });

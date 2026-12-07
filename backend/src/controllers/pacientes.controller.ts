@@ -7,7 +7,7 @@
  */
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
-import { limpiarTelefono, normalizarTexto } from '../utils/nombreUsuario';
+import { esNombrePersonaValido, limpiarTelefono, normalizarTexto } from '../utils/nombreUsuario';
 import { aISO, fechaISOaUTC, hoyUTC } from '../utils/fechas';
 import { obtenerRolSolicitante } from '../utils/rolSolicitante';
 
@@ -73,6 +73,9 @@ const validarDatosPaciente = (datos: {
     telefono: string | null;
 }): string | null => {
     if (!datos.nombre || !datos.aPaterno || !datos.aMaterno) return 'Ningún campo puede quedar vacío.';
+    if (!esNombrePersonaValido(datos.nombre) || !esNombrePersonaValido(datos.aPaterno) || !esNombrePersonaValido(datos.aMaterno)) {
+        return 'Nombre y apellidos solo pueden contener letras (no se permiten números).';
+    }
     if (datos.nombre.length > 50 || datos.aPaterno.length > 50 || datos.aMaterno.length > 50) {
         return 'Nombre y apellidos admiten máximo 50 caracteres.';
     }

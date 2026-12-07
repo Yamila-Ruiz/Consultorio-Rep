@@ -110,7 +110,7 @@ export default function InicioTerapeuta() {
                     return (
                         Number(terapeutaId) === idTerapeuta &&
                         fecha >= hoy &&
-                        (cita.estado === 'AGENDADA' || cita.estado === 'CONFIRMADA')
+                        ['AGENDADA', 'CONFIRMADA', 'REAGENDADA'].includes(cita.estado)
                     );
                 })
                 .sort((a, b) => {

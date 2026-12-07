@@ -79,7 +79,7 @@ export const getIngresos = async (req: Request, res: Response) => {
 };
 
 /** Estados de cita en el orden fijo en que se reportan (y se colorean en las gráficas). */
-const ESTADOS_CITA = ['AGENDADA', 'CONFIRMADA', 'ATENDIDA', 'INASISTENCIA', 'CANCELADA'] as const;
+const ESTADOS_CITA = ['AGENDADA', 'CONFIRMADA', 'ATENDIDA', 'INASISTENCIA', 'CANCELADA', 'REAGENDADA'] as const;
 type ConteoEstados = Record<(typeof ESTADOS_CITA)[number], number>;
 
 /** Conteo inicial en cero para cada estado. */

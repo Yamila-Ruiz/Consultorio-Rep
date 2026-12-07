@@ -99,3 +99,12 @@ export const usuarioEnEdicion = (prefijo, nombre, actual) => {
 
 /** Política de contraseñas: ≥1 MAYÚSCULA y ≥2 números (sensible a mayúsculas). */
 export const cumplePoliticaPassword = (pass) => /[A-ZÁÉÍÓÚÑ]/.test(pass) && (String(pass).match(/\d/g) || []).length >= 2;
+
+/** Limpia dígitos de nombres y apellidos mientras se captura, manteniendo mayúsculas. */
+export const limpiarSoloNombre = (valor) => String(valor || '').replace(/\p{N}/gu, '').toUpperCase();
+
+/** Valida que un nombre o apellido no esté vacío, no contenga números ni caracteres inválidos. */
+export const esNombrePersonaValido = (valor) => {
+    const texto = String(valor || '').trim().toUpperCase();
+    return texto.length > 0 && !/\d/.test(texto) && /^[A-ZÁÉÍÓÚÜÑ\s.'-]+$/.test(texto);
+};

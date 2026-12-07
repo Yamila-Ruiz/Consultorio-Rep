@@ -17,6 +17,14 @@ export const normalizarTexto = (valor: unknown): string =>
         .trim()
         .toUpperCase();
 
+/**
+ * Valida nombres y apellidos de personas: no permite dígitos (`0-9`) ni caracteres ajenos a nombres.
+ */
+export const esNombrePersonaValido = (valor: unknown): boolean => {
+    const texto = normalizarTexto(valor);
+    return texto.length > 0 && !/\d/.test(texto) && /^[A-ZÁÉÍÓÚÜÑ\s.'-]+$/.test(texto);
+};
+
 /** Prefijo del usuario de acceso por rol (formato de los datos existentes: `recep.laura`, `ter.carlos`). */
 const PREFIJO_USUARIO: Record<RolPersonal, string> = { TERAPEUTA: 'ter', RECEPCIONISTA: 'recep' };
 

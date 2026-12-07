@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
 import { hoyUTC } from '../utils/fechas';
 
@@ -12,7 +13,8 @@ export const getCitas = async (_req: Request, res: Response) => {
                 servicio: true,
                 slotdisponibilidad: { include: { terapeuta: true } },
                 pago: { include: { facturacionDetalle: true } },
-                multa: true
+                multa: true,
+                reagendamiento: { select: { idCita: true } }
             },
             orderBy: { idCita: 'desc' }
         });
@@ -34,6 +36,19 @@ class ErrorAgenda extends Error {
     constructor(public status: number, mensaje: string) {
         super(mensaje);
     }
+}
+
+async function validarUnaCitaPorDia(tx: Prisma.TransactionClient, idPaciente: number, fecha: Date, idCitaExcluida?: number) {
+    const existente = await tx.cita.findFirst({
+        where: {
+            idPaciente,
+            estado: { not: 'CANCELADA' },
+            slotdisponibilidad: { fecha },
+            ...(idCitaExcluida === undefined ? {} : { idCita: { not: idCitaExcluida } })
+        },
+        select: { idCita: true }
+    });
+    if (existente) throw new ErrorAgenda(409, 'El paciente ya tiene una cita para esa fecha.');
 }
 
 /**
@@ -75,11 +90,13 @@ export const createCita = async (req: Request, res: Response) => {
                 throw new ErrorAgenda(400, 'Las citas se agendan a partir del día siguiente.');
             }
             if (!slot.estado || slot.cita.length) throw new Error('SLOT_NO_DISPONIBLE');
+            await validarUnaCitaPorDia(tx, paciente.idPaciente, slot.fecha);
 
-            await tx.slotdisponibilidad.update({
-                where: { idSlot: slot.idSlot },
+            const reserva = await tx.slotdisponibilidad.updateMany({
+                where: { idSlot: slot.idSlot, estado: true },
                 data: { estado: false }
             });
+            if (!reserva.count) throw new Error('SLOT_NO_DISPONIBLE');
 
             return tx.cita.create({
                 data: {
@@ -88,10 +105,11 @@ export const createCita = async (req: Request, res: Response) => {
                     idSlot: slot.idSlot,
                     esPrimeraSesion: Boolean(esPrimeraSesion),
                     estado: 'AGENDADA',
+                    fechaCambioEstado: new Date(),
                     multaGenerada: false
                 }
             });
-        });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
         res.status(201).json(creada);
     } catch (error: any) {
@@ -101,8 +119,85 @@ export const createCita = async (req: Request, res: Response) => {
         if (error?.message === 'SLOT_NO_DISPONIBLE') {
             return void res.status(409).json({ error: 'El horario seleccionado ya no está disponible' });
         }
+        if (error?.code === 'P2034') {
+            return void res.status(409).json({ error: 'La agenda cambió. Vuelve a consultar los horarios disponibles.' });
+        }
         console.error('Error al crear cita:', error);
         res.status(500).json({ error: 'Error al agendar cita' });
+    }
+};
+
+export const reagendarCita = async (req: Request, res: Response) => {
+    const idCita = Number(req.params.id);
+    const idSlot = Number(req.body?.idSlot);
+    if (!Number.isSafeInteger(idCita) || idCita <= 0 || !Number.isSafeInteger(idSlot) || idSlot <= 0) {
+        return void res.status(400).json({ error: 'Selecciona un horario válido.' });
+    }
+
+    try {
+        const reagendada = await prisma.$transaction(async (tx) => {
+            const cita = await tx.cita.findUnique({
+                where: { idCita },
+                include: { paciente: true, reagendamiento: true, slotdisponibilidad: { include: { terapeuta: true } } }
+            });
+            if (!cita) throw new ErrorAgenda(404, 'No se encontró la cita.');
+            if (!['AGENDADA', 'CONFIRMADA', 'REAGENDADA', 'INASISTENCIA'].includes(cita.estado) ||
+                (cita.estado === 'INASISTENCIA' && cita.reagendamiento)) {
+                throw new ErrorAgenda(409, 'Esta cita ya no se puede reagendar.');
+            }
+            if (!cita.paciente.estado) throw new ErrorAgenda(400, 'El paciente está dado de baja.');
+            const destino = await tx.slotdisponibilidad.findFirst({
+                where: { idSlot, idTerapeuta: cita.paciente.idTerapeuta, fecha: { gt: hoyUTC() }, estado: true },
+                select: { fecha: true }
+            });
+            if (!destino) throw new ErrorAgenda(409, 'El horario ya no está disponible para este paciente.');
+            await validarUnaCitaPorDia(tx, cita.idPaciente, destino.fecha, cita.estado === 'INASISTENCIA' ? undefined : idCita);
+
+            const reserva = await tx.slotdisponibilidad.updateMany({
+                where: {
+                    idSlot,
+                    idTerapeuta: cita.paciente.idTerapeuta,
+                    fecha: { gt: hoyUTC() },
+                    estado: true,
+                    terapeuta: { activo: true },
+                    cita: { none: { estado: { not: 'CANCELADA' } } }
+                },
+                data: { estado: false }
+            });
+            if (!reserva.count) throw new ErrorAgenda(409, 'El horario ya no está disponible para este paciente.');
+
+            const fechaCambioEstado = new Date();
+            if (cita.estado === 'INASISTENCIA') {
+                return tx.cita.create({
+                    data: {
+                        idPaciente: cita.idPaciente,
+                        idServicio: cita.idServicio,
+                        idSlot,
+                        idCitaOrigen: idCita,
+                        esPrimeraSesion: cita.esPrimeraSesion,
+                        estado: 'REAGENDADA',
+                        fechaCambioEstado
+                    }
+                });
+            }
+
+            const actualizada = await tx.cita.update({
+                where: { idCita },
+                data: { idSlot, estado: 'REAGENDADA', fechaCambioEstado }
+            });
+            if (cita.slotdisponibilidad.terapeuta.activo) {
+                await tx.slotdisponibilidad.update({ where: { idSlot: cita.idSlot }, data: { estado: true } });
+            }
+            return actualizada;
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        res.json(reagendada);
+    } catch (error) {
+        if (error instanceof ErrorAgenda) return void res.status(error.status).json({ error: error.message });
+        if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
+            return void res.status(409).json({ error: 'La agenda cambió. Vuelve a seleccionar el horario.' });
+        }
+        console.error('Error al reagendar cita:', error);
+        res.status(500).json({ error: 'Error al reagendar la cita.' });
     }
 };
 
@@ -114,6 +209,7 @@ export const createCita = async (req: Request, res: Response) => {
  */
 const TRANSICIONES: Record<string, string[]> = {
     AGENDADA: ['CONFIRMADA', 'CANCELADA', 'INASISTENCIA'],
+    REAGENDADA: ['CONFIRMADA', 'CANCELADA', 'INASISTENCIA'],
     CONFIRMADA: ['ATENDIDA', 'CANCELADA', 'INASISTENCIA'],
     ATENDIDA: [],
     CANCELADA: [],
@@ -157,20 +253,22 @@ export const updateCitaEstado = async (req: Request, res: Response) => {
                 multaCreada = true;
             }
 
+            const fechaCambioEstado = new Date();
             return tx.cita.update({
                 where: { idCita: id },
                 data: {
                     estado: estadoNuevo as any,
+                    fechaCambioEstado,
                     multaGenerada: multaCreada,
-                    // Momento exacto del registro de asistencia
-                    ...(estadoNuevo === 'ATENDIDA' ? { fechaAtencion: new Date() } : {})
+                    ...(estadoNuevo === 'ATENDIDA' ? { fechaAtencion: fechaCambioEstado } : {})
                 }
             });
-        });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
         res.json(actualizada);
     } catch (error: any) {
         if (error?.message === 'CITA_NO_EXISTE') return void res.status(404).json({ error: 'Cita no encontrada' });
+        if (error?.code === 'P2034') return void res.status(409).json({ error: 'La agenda cambió. Vuelve a consultar la cita.' });
         if (String(error?.message).startsWith('TRANSICION:')) {
             const desde = String(error.message).split(':')[1];
             const msg =

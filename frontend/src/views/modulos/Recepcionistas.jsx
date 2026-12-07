@@ -27,7 +27,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Grid from '@mui/material/Grid';
 import { IconArrowLeft, IconEdit, IconRefresh, IconTrash, IconUserPlus } from '@tabler/icons-react';
 import PageCard from '../../components/PageCard.jsx';
-import { previewUsuario, usuarioEnEdicion } from '../../utils/formato.js';
+import { cumplePoliticaPassword, esNombrePersonaValido, limpiarSoloNombre, previewUsuario, usuarioEnEdicion } from '../../utils/formato.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
@@ -58,6 +58,7 @@ export default function Recepcionistas() {
     const [searchParams, setSearchParams] = useSearchParams();
     const [recepcionistas, setRecepcionistas] = useState([]);
     const [mensaje, setMensaje] = useState({ tipo: '', texto: '' });
+    const [errorModal, setErrorModal] = useState('');
 
     const [openRegistro, setOpenRegistro] = useState(false);
     const [formReg, setFormReg] = useState({
@@ -95,6 +96,7 @@ export default function Recepcionistas() {
 
     useEffect(() => {
         if (searchParams.get('nuevo') === '1') {
+            setErrorModal('');
             setOpenRegistro(true);
             setSearchParams({});
         }
@@ -103,15 +105,28 @@ export default function Recepcionistas() {
     const handleRegistrar = async (e) => {
         e.preventDefault();
         setMensaje({ tipo: '', texto: '' });
+        setErrorModal('');
 
         if (!formReg.nombre.trim() || !formReg.aPaterno.trim() || !formReg.aMaterno.trim() || !formReg.contrasena.trim()) {
-            setMensaje({ tipo: 'error', texto: 'No se permiten campos vacíos.' });
+            setErrorModal('No se permiten campos vacíos.');
+            return;
+        }
+        if (!esNombrePersonaValido(formReg.nombre) || !esNombrePersonaValido(formReg.aPaterno) || !esNombrePersonaValido(formReg.aMaterno)) {
+            setErrorModal('Nombre y apellidos solo pueden contener letras (no se permiten números).');
+            return;
+        }
+        if (!/[A-ZÁÉÍÓÚÑ]/.test(formReg.contrasena)) {
+            setErrorModal('La contraseña debe incluir al menos una letra MAYÚSCULA.');
+            return;
+        }
+        if (!cumplePoliticaPassword(formReg.contrasena)) {
+            setErrorModal('La contraseña debe incluir al menos una letra MAYÚSCULA y 2 números.');
             return;
         }
 
         const telefonoLimpio = formReg.contactoTelefonico.replace(/\D/g, '');
         if (telefonoLimpio.length !== 10) {
-            setMensaje({ tipo: 'error', texto: 'El teléfono debe tener exactamente 10 dígitos.' });
+            setErrorModal('El teléfono debe tener exactamente 10 dígitos.');
             return;
         }
 
@@ -133,7 +148,7 @@ export default function Recepcionistas() {
             });
             const data = await res.json();
             if (!res.ok) {
-                setMensaje({ tipo: 'error', texto: data.error || 'No se pudo registrar la recepcionista' });
+                setErrorModal(data.error || 'No se pudo registrar la recepcionista');
                 return;
             }
 
@@ -141,26 +156,32 @@ export default function Recepcionistas() {
                 tipo: 'success',
                 texto: `Recepcionista registrada correctamente. Usuario asignado: ${data.nombreUsuario || usuarioGenerado}`
             });
+            setErrorModal('');
             setOpenRegistro(false);
             setFormReg({ nombre: '', aPaterno: '', aMaterno: '', contactoTelefonico: '', contrasena: '' });
             cargarDatos();
         } catch {
-            setMensaje({ tipo: 'error', texto: 'Error de conexión con el servidor' });
+            setErrorModal('Error de conexión con el servidor');
         }
     };
 
     const handleActualizar = async (e) => {
         e.preventDefault();
         setMensaje({ tipo: '', texto: '' });
+        setErrorModal('');
 
         if (!editItem.nombre?.trim() || !editItem.aPaterno?.trim() || !editItem.aMaterno?.trim()) {
-            setMensaje({ tipo: 'error', texto: 'No puedes dejar ningún campo de nombre o apellidos en blanco.' });
+            setErrorModal('No puedes dejar ningún campo de nombre o apellidos en blanco.');
+            return;
+        }
+        if (!esNombrePersonaValido(editItem.nombre) || !esNombrePersonaValido(editItem.aPaterno) || !esNombrePersonaValido(editItem.aMaterno)) {
+            setErrorModal('Nombre y apellidos solo pueden contener letras (no se permiten números).');
             return;
         }
 
         const telefonoLimpio = (editItem.contactoTelefonico || '').replace(/\D/g, '');
         if (telefonoLimpio.length !== 10) {
-            setMensaje({ tipo: 'error', texto: 'El teléfono debe tener exactamente 10 dígitos.' });
+            setErrorModal('El teléfono debe tener exactamente 10 dígitos.');
             return;
         }
 
@@ -178,15 +199,16 @@ export default function Recepcionistas() {
             });
             const data = await res.json();
             if (!res.ok) {
-                setMensaje({ tipo: 'error', texto: data.error || 'Error al actualizar recepcionista' });
+                setErrorModal(data.error || 'Error al actualizar recepcionista');
                 return;
             }
 
             setMensaje({ tipo: 'success', texto: 'Datos de la recepcionista actualizados.' });
+            setErrorModal('');
             setOpenEditar(false);
             cargarDatos();
         } catch {
-            setMensaje({ tipo: 'error', texto: 'Error de conexión con el servidor' });
+            setErrorModal('Error de conexión con el servidor');
         }
     };
 
@@ -230,7 +252,14 @@ export default function Recepcionistas() {
             title="Catálogo de Recepcionistas"
             secondary={
                 <Stack direction="row" spacing={1}>
-                    <Button variant="contained" startIcon={<IconUserPlus size={18} />} onClick={() => setOpenRegistro(true)}>
+                    <Button
+                        variant="contained"
+                        startIcon={<IconUserPlus size={18} />}
+                        onClick={() => {
+                            setErrorModal('');
+                            setOpenRegistro(true);
+                        }}
+                    >
                         Registrar Recepcionista
                     </Button>
                     <Button variant="outlined" size="small" startIcon={<IconArrowLeft size={16} />} onClick={() => navigate('/')}>
@@ -282,6 +311,7 @@ export default function Recepcionistas() {
                                             size="small"
                                             color="primary"
                                             onClick={() => {
+                                                setErrorModal('');
                                                 setEditItem({
                                                     ...r,
                                                     nombre: (r.nombre || '').toUpperCase(),
@@ -372,6 +402,11 @@ export default function Recepcionistas() {
                 <Box component="form" onSubmit={handleRegistrar}>
                     <DialogTitle>Registrar Nueva Recepcionista</DialogTitle>
                     <DialogContent dividers>
+                        {errorModal && (
+                            <Alert severity="error" sx={{ mb: 2 }}>
+                                {errorModal}
+                            </Alert>
+                        )}
                         <Grid container spacing={2} sx={{ mt: 0.5 }}>
                             <Grid size={{ xs: 12, sm: 4 }}>
                                 <TextField
@@ -380,7 +415,7 @@ export default function Recepcionistas() {
                                     label="Nombre(s)"
                                     inputProps={{ maxLength: 100 }}
                                     value={formReg.nombre}
-                                    onChange={(e) => setFormReg({ ...formReg, nombre: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setFormReg({ ...formReg, nombre: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 4 }}>
@@ -390,7 +425,7 @@ export default function Recepcionistas() {
                                     label="Apellido Paterno"
                                     inputProps={{ maxLength: 100 }}
                                     value={formReg.aPaterno}
-                                    onChange={(e) => setFormReg({ ...formReg, aPaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setFormReg({ ...formReg, aPaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 4 }}>
@@ -400,7 +435,7 @@ export default function Recepcionistas() {
                                     label="Apellido Materno"
                                     inputProps={{ maxLength: 100 }}
                                     value={formReg.aMaterno}
-                                    onChange={(e) => setFormReg({ ...formReg, aMaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setFormReg({ ...formReg, aMaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
                             <Grid size={{ xs: 12 }}>
@@ -429,6 +464,8 @@ export default function Recepcionistas() {
                                     type="password"
                                     label="Contraseña"
                                     inputProps={{ maxLength: 30 }}
+                                    error={Boolean(formReg.contrasena) && !cumplePoliticaPassword(formReg.contrasena)}
+                                    helperText="Incluye al menos una letra mayúscula y dos números."
                                     value={formReg.contrasena}
                                     onChange={(e) => setFormReg({ ...formReg, contrasena: e.target.value })}
                                 />
@@ -450,27 +487,32 @@ export default function Recepcionistas() {
                     <Box component="form" onSubmit={handleActualizar}>
                         <DialogTitle>Actualizar Recepcionista</DialogTitle>
                         <DialogContent dividers>
+                            {errorModal && (
+                                <Alert severity="error" sx={{ mb: 2 }}>
+                                    {errorModal}
+                                </Alert>
+                            )}
                             <Stack spacing={2} sx={{ mt: 1 }}>
                                 <TextField
                                     fullWidth
                                     required
                                     label="Nombre(s)"
                                     value={editItem.nombre || ''}
-                                    onChange={(e) => setEditItem({ ...editItem, nombre: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setEditItem({ ...editItem, nombre: limpiarSoloNombre(e.target.value) })}
                                 />
                                 <TextField
                                     fullWidth
                                     required
                                     label="Apellido Paterno"
                                     value={editItem.aPaterno || ''}
-                                    onChange={(e) => setEditItem({ ...editItem, aPaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setEditItem({ ...editItem, aPaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                                 <TextField
                                     fullWidth
                                     required
                                     label="Apellido Materno"
                                     value={editItem.aMaterno || ''}
-                                    onChange={(e) => setEditItem({ ...editItem, aMaterno: e.target.value.toUpperCase() })}
+                                    onChange={(e) => setEditItem({ ...editItem, aMaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                                 <TextField
                                     fullWidth

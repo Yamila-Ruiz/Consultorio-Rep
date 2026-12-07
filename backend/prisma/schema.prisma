@@ -86,9 +86,13 @@ model cita {
   multaGenerada      Boolean            @default(false)
   /// Fecha y hora en que la cita pasó de CONFIRMADA a ATENDIDA (registro de asistencia)
   fechaAtencion      DateTime?          @db.DateTime(0)
+  fechaCambioEstado  DateTime?          @db.DateTime(0)
   idPaciente         Int
   idServicio         Int
   idSlot             Int
+  idCitaOrigen       Int?               @unique(map: "UQ_Cita_Origen")
+  citaOrigen         cita?              @relation("CitaReagendada", fields: [idCitaOrigen], references: [idCita], onDelete: SetNull, map: "FK_Cita_Origen")
+  reagendamiento     cita?              @relation("CitaReagendada")
   paciente           paciente           @relation(fields: [idPaciente], references: [idPaciente], onUpdate: Restrict, map: "FK_Cita_Paciente")
   servicio           servicio           @relation(fields: [idServicio], references: [idServicio], onUpdate: Restrict, map: "FK_Cita_Servicio")
   slotdisponibilidad slotdisponibilidad @relation(fields: [idSlot], references: [idSlot], onUpdate: Restrict, map: "FK_Cita_SlotDisponibilidad")
@@ -147,6 +151,7 @@ enum cita_estado {
   ATENDIDA
   CANCELADA
   INASISTENCIA
+  REAGENDADA
 }
 
 enum pago_metodo {

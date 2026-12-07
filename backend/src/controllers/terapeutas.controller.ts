@@ -6,7 +6,7 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
-import { generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto } from '../utils/nombreUsuario';
+import { esNombrePersonaValido, generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto } from '../utils/nombreUsuario';
 import { hoyUTC } from '../utils/fechas';
 
 /** Resultado del manejo de citas al dar de baja a un terapeuta. */
@@ -18,12 +18,8 @@ interface ResumenBaja {
 /**
  * Aplica la baja lógica de un terapeuta dentro de una transacción.
  *
- * Lógica de negocio:
- *  1. Toma sus citas FUTURAS (desde hoy) en estado AGENDADA o CONFIRMADA.
- *  2. Si se indica `idTerapeutaDestino`, intenta moverlas a un slot LIBRE del destino con la misma fecha y hora;
- *     también reasigna los pacientes del terapeuta al destino. Lo que no encuentre hueco se CANCELA.
- *  3. Sin destino, todas esas citas se CANCELAN.
- *  4. Todos los slots futuros del terapeuta quedan no disponibles (`estado=false`) para que no se agende nada nuevo.
+ * Reasigna las citas pendientes a un terapeuta activo con la misma especialidad
+ * y horario. Si no hay disponibilidad compatible, conserva la cancelación existente.
  *
  * @param tx Cliente transaccional de Prisma.
  * @param idTerapeuta Terapeuta que se da de baja.
@@ -36,40 +32,74 @@ const aplicarBajaTerapeuta = async (
 ): Promise<ResumenBaja> => {
     const hoy = hoyUTC();
     const resumen: ResumenBaja = { reasignadas: 0, canceladas: 0 };
+    const terapeutaBaja = await tx.terapeuta.findUniqueOrThrow({ where: { idTerapeuta } });
 
     const citasFuturas = await tx.cita.findMany({
         where: {
-            estado: { in: ['AGENDADA', 'CONFIRMADA'] },
+            estado: { in: ['AGENDADA', 'CONFIRMADA', 'REAGENDADA'] },
             slotdisponibilidad: { idTerapeuta, fecha: { gte: hoy } }
         },
-        include: { slotdisponibilidad: true }
+        include: { slotdisponibilidad: true, paciente: true }
     });
 
     for (const cita of citasFuturas) {
-        let slotDestino = null;
-        if (idTerapeutaDestino) {
-            slotDestino = await tx.slotdisponibilidad.findFirst({
-                where: {
-                    idTerapeuta: idTerapeutaDestino,
-                    fecha: cita.slotdisponibilidad.fecha,
-                    inicio: cita.slotdisponibilidad.inicio,
-                    estado: true
+        const candidatos = await tx.slotdisponibilidad.findMany({
+            where: {
+                fecha: cita.slotdisponibilidad.fecha,
+                inicio: cita.slotdisponibilidad.inicio,
+                fin: cita.slotdisponibilidad.fin,
+                estado: true,
+                cita: { none: { estado: { not: 'CANCELADA' } } },
+                terapeuta: {
+                    activo: true,
+                    idTerapeuta: { not: idTerapeuta },
+                    especialidad: terapeutaBaja.especialidad
                 }
+            },
+            orderBy: [{ idTerapeuta: 'asc' }, { idSlot: 'asc' }]
+        });
+        candidatos.sort((a, b) => Number(b.idTerapeuta === idTerapeutaDestino) - Number(a.idTerapeuta === idTerapeutaDestino));
+
+        let slotDestino = null;
+        for (const candidato of candidatos) {
+            const reserva = await tx.slotdisponibilidad.updateMany({
+                where: { idSlot: candidato.idSlot, estado: true },
+                data: { estado: false }
             });
+            if (reserva.count) {
+                slotDestino = candidato;
+                break;
+            }
         }
 
         if (slotDestino) {
-            await tx.slotdisponibilidad.update({ where: { idSlot: slotDestino.idSlot }, data: { estado: false } });
-            await tx.cita.update({ where: { idCita: cita.idCita }, data: { idSlot: slotDestino.idSlot } });
+            await tx.cita.update({
+                where: { idCita: cita.idCita },
+                data: { idSlot: slotDestino.idSlot, estado: 'REAGENDADA', fechaCambioEstado: new Date() }
+            });
+            if (cita.paciente?.idTerapeuta === idTerapeuta) {
+                await tx.paciente.update({
+                    where: { idPaciente: cita.idPaciente },
+                    data: { idTerapeuta: slotDestino.idTerapeuta }
+                });
+            }
             resumen.reasignadas += 1;
         } else {
-            await tx.cita.update({ where: { idCita: cita.idCita }, data: { estado: 'CANCELADA' } });
+            await tx.cita.update({
+                where: { idCita: cita.idCita },
+                data: { estado: 'CANCELADA', fechaCambioEstado: new Date() }
+            });
             resumen.canceladas += 1;
         }
     }
 
-    if (idTerapeutaDestino) {
-        await tx.paciente.updateMany({ where: { idTerapeuta }, data: { idTerapeuta: idTerapeutaDestino } });
+    if (idTerapeutaDestino && idTerapeutaDestino !== idTerapeuta) {
+        const destino = await tx.terapeuta.findFirst({
+            where: { idTerapeuta: idTerapeutaDestino, activo: true, especialidad: terapeutaBaja.especialidad }
+        });
+        if (destino) {
+            await tx.paciente.updateMany({ where: { idTerapeuta }, data: { idTerapeuta: idTerapeutaDestino } });
+        }
     }
 
     // Bloquea la agenda futura del terapeuta dado de baja
@@ -141,6 +171,9 @@ export const updateTerapeuta = async (req: Request, res: Response) => {
         if (!nuevoNombre || !nuevoAPaterno || !nuevoAMaterno || !nuevaEsp) {
             return void res.status(400).json({ error: 'No se permiten campos vacíos.' });
         }
+        if (!esNombrePersonaValido(nuevoNombre) || !esNombrePersonaValido(nuevoAPaterno) || !esNombrePersonaValido(nuevoAMaterno)) {
+            return void res.status(400).json({ error: 'Nombre y apellidos solo pueden contener letras (no se permiten números).' });
+        }
         if (!nuevoTel) {
             return void res.status(400).json({ error: 'El teléfono debe tener exactamente 10 dígitos.' });
         }
@@ -184,12 +217,15 @@ export const updateTerapeuta = async (req: Request, res: Response) => {
                 include: { usuario: { select: { idUsuario: true, nombreUsuario: true } } }
             });
             return { terapeuta: final, citas: resumen };
-        });
+        }, actual.activo && !nuevoActivo ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : undefined);
 
         res.json({ ...terapeuta, citas });
     } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
             return void res.status(409).json({ error: 'Ya existe otro usuario con ese nombre y apellido paterno.' });
+        }
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+            return void res.status(409).json({ error: 'La agenda cambió durante la baja. Intenta dar de baja al terapeuta de nuevo.' });
         }
         console.error('Error al actualizar terapeuta:', error);
         res.status(500).json({ error: 'Error al actualizar terapeuta' });
@@ -217,9 +253,14 @@ export const deleteTerapeuta = async (req: Request, res: Response) => {
             }
         }
 
-        const citas = await prisma.$transaction((tx) => aplicarBajaTerapeuta(tx, id, destino));
+        const citas = await prisma.$transaction((tx) => aplicarBajaTerapeuta(tx, id, destino), {
+            isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+        });
         res.json({ mensaje: 'Terapeuta dado de baja correctamente', citas });
     } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+            return void res.status(409).json({ error: 'La agenda cambió durante la baja. Intenta dar de baja al terapeuta de nuevo.' });
+        }
         console.error('Error al dar de baja terapeuta:', error);
         res.status(500).json({ error: 'Error al dar de baja terapeuta' });
     }

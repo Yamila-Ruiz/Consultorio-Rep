@@ -18,5 +18,10 @@ npm-debug.log*
 # Archivos del sistema / editor locales
 .DS_Store
 Thumbs.db
-.idea/workspace.xml
-.idea/shelf/
+.idea/
+
+# Instrucciones de asistentes locales
+/backend/.agents/
+/backend/.claude/
+/backend/.cursor/
+/backend/.devin/

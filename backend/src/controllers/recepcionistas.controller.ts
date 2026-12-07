@@ -50,7 +50,7 @@ export const updateRecepcionista = async (req: Request, res: Response) => {
             return void res.status(400).json({ error: 'Ningún campo puede quedar en blanco' });
         }
         if (!esNombrePersonaValido(nuevoNombre) || !esNombrePersonaValido(nuevoAPaterno) || !esNombrePersonaValido(nuevoAMaterno)) {
-            return void res.status(400).json({ error: 'Nombre y apellidos solo pueden contener letras (no se permiten números).' });
+            return void res.status(400).json({ error: 'Nombre y apellidos solo admiten letras, acentos y espacios (sin números ni caracteres especiales).' });
         }
         if (!nuevoTel) {
             return void res.status(400).json({ error: 'El teléfono debe tener exactamente 10 dígitos' });

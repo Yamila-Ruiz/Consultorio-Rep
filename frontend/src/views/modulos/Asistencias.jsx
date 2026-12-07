@@ -39,7 +39,7 @@ import { IconArrowLeft, IconCalendarCheck, IconChevronRight, IconListDetails, Ic
 import PageCard from '../../components/PageCard.jsx';
 import { API_URL, getStoredUser } from '../../utils/session.js';
 import { colorTerapeuta } from '../../utils/colores.js';
-import { fechaLocalISO, nombreCompleto } from '../../utils/formato.js';
+import { errorPeriodo, fechaLocalISO, nombreCompleto, sumarDiasISO } from '../../utils/formato.js';
 
 /** `YYYY-MM-DD` → `DD/MM/YYYY`. */
 const fechaCorta = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—');
@@ -98,7 +98,10 @@ const PERIODOS = [
 function HojaAsistencias({ pacientes, periodo }) {
     const filas = pacientes.map((p) => ({
         paciente: p,
-        fechas: fechasAsistencia(p).filter((f) => (!periodo.desde || f >= periodo.desde) && (!periodo.hasta || f <= periodo.hasta))
+        // Con un periodo inválido ("Hasta" no posterior a "Desde") no se cuenta ninguna asistencia
+        fechas: errorPeriodo(periodo.desde, periodo.hasta)
+            ? []
+            : fechasAsistencia(p).filter((f) => (!periodo.desde || f >= periodo.desde) && (!periodo.hasta || f <= periodo.hasta))
     }));
     const columnas = Math.max(0, ...filas.map((f) => f.fechas.length));
     const total = filas.reduce((s, f) => s + f.fechas.length, 0);
@@ -272,7 +275,7 @@ export default function Asistencias() {
                     size="small"
                     type="date"
                     label="Desde"
-                    slotProps={{ inputLabel: { shrink: true } }}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: sumarDiasISO(periodo.hasta, -1) || undefined } }}
                     value={periodo.desde}
                     onChange={(e) => setPeriodo((p) => ({ ...p, desde: e.target.value }))}
                 />
@@ -280,9 +283,11 @@ export default function Asistencias() {
                     size="small"
                     type="date"
                     label="Hasta"
-                    slotProps={{ inputLabel: { shrink: true } }}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: sumarDiasISO(periodo.desde, 1) || undefined } }}
                     value={periodo.hasta}
                     onChange={(e) => setPeriodo((p) => ({ ...p, hasta: e.target.value }))}
+                    error={Boolean(errorPeriodo(periodo.desde, periodo.hasta))}
+                    helperText={errorPeriodo(periodo.desde, periodo.hasta)}
                 />
                 <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                     {PERIODOS.map((op) => {
@@ -302,11 +307,6 @@ export default function Asistencias() {
                     })}
                 </Stack>
             </Stack>
-            {periodo.desde && periodo.hasta && periodo.desde > periodo.hasta && (
-                <Alert severity="warning" sx={{ mt: 2 }}>
-                    La fecha inicial no puede ser mayor a la final.
-                </Alert>
-            )}
         </Paper>
     );
 

@@ -14,7 +14,13 @@ import {
     Typography
 } from '@mui/material';
 import { API_URL } from '../utils/session.js';
-import { esNombreFacturacionValido, METODOS_PAGO, nombreCompleto, obtenerUltimoNombreFacturacion } from '../utils/formato.js';
+import {
+    esNombreFacturacionValido,
+    limpiarSoloNombre,
+    METODOS_PAGO,
+    nombreCompleto,
+    obtenerUltimoNombreFacturacion
+} from '../utils/formato.js';
 
 /**
  * Modal de cobro de una cita concreta (botón "Registrar pago" de la agenda del Inicio de Recepción).
@@ -43,7 +49,7 @@ export default function RegistrarPagoDialog({ open, cita, onClose, onGuardado })
 
     const guardar = async () => {
         if (facturacion && !esNombreFacturacionValido(nombreFacturacion)) {
-            setError('Captura solo el nombre de facturación (sin RFC ni números).');
+            setError('El nombre de facturación solo admite letras, acentos y espacios (sin RFC, números ni caracteres especiales).');
             return;
         }
         setGuardando(true);
@@ -99,7 +105,7 @@ export default function RegistrarPagoDialog({ open, cita, onClose, onGuardado })
                                 label="Nombre de facturación"
                                 inputProps={{ maxLength: 300 }}
                                 value={nombreFacturacion}
-                                onChange={(e) => setNombreFacturacion(e.target.value.toUpperCase())}
+                                onChange={(e) => setNombreFacturacion(limpiarSoloNombre(e.target.value))}
                             />
                         )}
                     </Stack>

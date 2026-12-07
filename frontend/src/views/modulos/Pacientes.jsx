@@ -28,16 +28,9 @@ import {
     Typography
 } from '@mui/material';
 import Grid from '@mui/material/Grid';
-import {
-    IconArrowLeft,
-    IconClipboardCheck,
-    IconEdit,
-    IconPlus,
-    IconRefresh,
-    IconSearch,
-    IconTrash
-} from '@tabler/icons-react';
+import { IconArrowLeft, IconClipboardCheck, IconEdit, IconPlus, IconRefresh, IconSearch, IconTrash } from '@tabler/icons-react';
 import PageCard from '../../components/PageCard.jsx';
+import { filaEditable } from '../../utils/tablas.js';
 import { apiHeaders, getStoredUser } from '../../utils/session.js';
 import { colorTerapeuta } from '../../utils/colores.js';
 import { esNombrePersonaValido, fechaBajaTexto, limpiarSoloNombre } from '../../utils/formato.js';
@@ -122,8 +115,12 @@ const chipTerapeuta = (t) => {
     );
 };
 
-/** Borde izquierdo de la fila con el color del terapeuta, para distinguir grupos visualmente. */
-const bordeTerapeuta = (p) => ({ '& > td:first-of-type': { borderLeft: `5px solid ${colorTerapeuta(p.idTerapeuta).borde}` } });
+/** Texto sin acentos y en minúsculas, para comparar nombres sin importar acentos. */
+const sinAcentos = (t) =>
+    String(t || '')
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .toLowerCase();
 
 const esActivoPaciente = (p) => p.estado !== false && p.estado !== 0 && p.activo !== false && p.activo !== 0;
 
@@ -141,7 +138,7 @@ const estadoInicial = {
 /**
  * Módulo Pacientes (tabla unificada para los tres roles).
  *
- * Columnas: ID PACIENTE | NOMBRE COMPLETO | EDAD | TELÉFONO | FECHA REGISTRO | TERAPEUTA | ACCIONES.
+ * Columnas: NOMBRE COMPLETO | EDAD | TELÉFONO | FECHA REGISTRO | TERAPEUTA | ACCIONES.
  * El estado se distingue por sección (ACTIVOS / DADOS DE BAJA), por eso no se repite un chip de estado.
  * Cada terapeuta tiene un color (chip y borde de fila) y la lista se agrupa por terapeuta asignado.
  * Permisos:
@@ -162,6 +159,8 @@ export default function Pacientes() {
     const [terapeutas, setTerapeutas] = useState([]);
     const [citas, setCitas] = useState([]);
     const [busqueda, setBusqueda] = useState('');
+    /** Aviso cuando se teclean números o caracteres especiales en la búsqueda (se descartan). */
+    const [avisoBusqueda, setAvisoBusqueda] = useState(false);
     const [filtroTerapeuta, setFiltroTerapeuta] = useState('');
     const [mensaje, setMensaje] = useState({ tipo: '', texto: '' });
 
@@ -244,14 +243,20 @@ export default function Pacientes() {
             return;
         }
         if (!esNombrePersonaValido(form.nombre) || !esNombrePersonaValido(form.aPaterno) || !esNombrePersonaValido(form.aMaterno)) {
-            setMensaje({ tipo: 'error', texto: 'Nombre y apellidos solo pueden contener letras (no se permiten números).' });
+            setMensaje({
+                tipo: 'error',
+                texto: 'Nombre y apellidos solo admiten letras, acentos y espacios (sin números ni caracteres especiales).'
+            });
             return;
         }
 
         // Regla de negocio: solo pacientes de 3 a 17 años
         const edadCapturada = calcularEdad(form.fechaNacimiento, null);
         if (edadCapturada === null || edadCapturada < EDAD_MINIMA || edadCapturada > EDAD_MAXIMA) {
-            setMensaje({ tipo: 'error', texto: `El paciente debe tener entre ${EDAD_MINIMA} y ${EDAD_MAXIMA} años (edad calculada: ${edadCapturada ?? '—'}).` });
+            setMensaje({
+                tipo: 'error',
+                texto: `El paciente debe tener entre ${EDAD_MINIMA} y ${EDAD_MAXIMA} años (edad calculada: ${edadCapturada ?? '—'}).`
+            });
             return;
         }
 
@@ -355,9 +360,12 @@ export default function Pacientes() {
         if (esTerapeuta && Number(p.idTerapeuta) !== idTerapeutaSesion) return false;
         if (!esTerapeuta && filtroTerapeuta && Number(p.idTerapeuta) !== Number(filtroTerapeuta)) return false;
 
-        const telFormateado = formatearTelefono(p.contactoTelefonico);
-        const texto = `${p.idPaciente} P-${p.idPaciente} ${formatearNombre(p)} ${p.contactoTelefonico} ${telFormateado}`.toLowerCase();
-        return texto.includes(busqueda.toLowerCase());
+        // Búsqueda SOLO por nombre: cada palabra tecleada debe aparecer en el nombre completo (sin importar acentos ni orden)
+        const nombre = sinAcentos(formatearNombre(p));
+        return sinAcentos(busqueda)
+            .split(' ')
+            .filter(Boolean)
+            .every((palabra) => nombre.includes(palabra));
     });
 
     // Agrupa por terapeuta asignado (apellidos del terapeuta) y dentro del grupo por apellidos del paciente
@@ -377,7 +385,12 @@ export default function Pacientes() {
             title={esTerapeuta ? 'Mis Pacientes' : 'Catálogo de Pacientes'}
             secondary={
                 <Stack direction="row" spacing={1}>
-                    <Button variant="outlined" color="secondary" startIcon={<IconClipboardCheck size={18} />} onClick={() => navigate('/asistencias')}>
+                    <Button
+                        variant="outlined"
+                        color="secondary"
+                        startIcon={<IconClipboardCheck size={18} />}
+                        onClick={() => navigate('/asistencias')}
+                    >
                         Ver Asistencias
                     </Button>
                     {(esAdmin || esRecepcionista) && (
@@ -401,9 +414,16 @@ export default function Pacientes() {
                 <TextField
                     fullWidth
                     size="small"
-                    placeholder="Buscar paciente por ID, nombre completo o teléfono..."
+                    placeholder="Buscar paciente por nombre o apellidos"
                     value={busqueda}
-                    onChange={(e) => setBusqueda(e.target.value)}
+                    onChange={(e) => {
+                        const limpio = limpiarSoloNombre(e.target.value);
+                        setAvisoBusqueda(limpio.replace(/\s/g, '') !== e.target.value.toUpperCase().replace(/\s/g, ''));
+                        setBusqueda(limpio);
+                    }}
+                    error={avisoBusqueda}
+                    helperText={avisoBusqueda ? 'La búsqueda es solo por nombre: no se admiten números ni caracteres especiales.' : ''}
+                    inputProps={{ maxLength: 120 }}
                     InputProps={{
                         startAdornment: (
                             <InputAdornment position="start">
@@ -440,9 +460,6 @@ export default function Pacientes() {
                     <TableHead>
                         <TableRow>
                             <TableCell>
-                                <strong>ID PACIENTE</strong>
-                            </TableCell>
-                            <TableCell>
                                 <strong>NOMBRE COMPLETO</strong>
                             </TableCell>
                             <TableCell>
@@ -473,8 +490,7 @@ export default function Pacientes() {
                     </TableHead>
                     <TableBody>
                         {pacientesActivos.map((p) => (
-                            <TableRow key={p.idPaciente} sx={bordeTerapeuta(p)}>
-                                <TableCell>{p.idPaciente}</TableCell>
+                            <TableRow key={p.idPaciente} {...filaEditable((esAdmin || esRecepcionista) && (() => abrirEditar(p)))}>
                                 <TableCell>{formatearNombre(p)}</TableCell>
                                 <TableCell>{`${calcularEdad(p.fechaNacimiento, p.edad)} AÑOS`}</TableCell>
                                 <TableCell>{formatearTelefono(p.contactoTelefonico)}</TableCell>
@@ -501,7 +517,7 @@ export default function Pacientes() {
                         ))}
                         {pacientesActivos.length === 0 && (
                             <TableRow>
-                                <TableCell colSpan={8} align="center">
+                                <TableCell colSpan={7} align="center">
                                     No se encontraron pacientes activos.
                                 </TableCell>
                             </TableRow>
@@ -520,9 +536,6 @@ export default function Pacientes() {
                         <Table size="small">
                             <TableHead>
                                 <TableRow>
-                                    <TableCell>
-                                        <strong>ID PACIENTE</strong>
-                                    </TableCell>
                                     <TableCell>
                                         <strong>NOMBRE COMPLETO</strong>
                                     </TableCell>
@@ -553,8 +566,7 @@ export default function Pacientes() {
                             </TableHead>
                             <TableBody>
                                 {pacientesInactivos.map((p) => (
-                                    <TableRow key={p.idPaciente} sx={{ opacity: 0.75, ...bordeTerapeuta(p) }}>
-                                        <TableCell>{p.idPaciente}</TableCell>
+                                    <TableRow key={p.idPaciente} {...filaEditable(esAdmin && (() => abrirEditar(p)), { opacity: 0.75 })}>
                                         <TableCell>{formatearNombre(p)}</TableCell>
                                         <TableCell>{`${calcularEdad(p.fechaNacimiento, p.edad)} AÑOS`}</TableCell>
                                         <TableCell>{formatearTelefono(p.contactoTelefonico)}</TableCell>
@@ -580,7 +592,7 @@ export default function Pacientes() {
                                 ))}
                                 {pacientesInactivos.length === 0 && (
                                     <TableRow>
-                                        <TableCell colSpan={9} align="center">
+                                        <TableCell colSpan={8} align="center">
                                             No hay pacientes dados de baja.
                                         </TableCell>
                                     </TableRow>
@@ -698,7 +710,12 @@ export default function Pacientes() {
                             {editandoId && (
                                 <Grid size={{ xs: 12 }}>
                                     <FormControlLabel
-                                        control={<Switch checked={Boolean(form.estado)} onChange={(e) => setForm({ ...form, estado: e.target.checked })} />}
+                                        control={
+                                            <Switch
+                                                checked={Boolean(form.estado)}
+                                                onChange={(e) => setForm({ ...form, estado: e.target.checked })}
+                                            />
+                                        }
                                         label="Paciente activo"
                                     />
                                 </Grid>

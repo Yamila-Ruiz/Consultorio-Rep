@@ -27,8 +27,10 @@ import {
 } from '@mui/material';
 import { IconArrowLeft, IconEdit, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import PageCard from '../../components/PageCard.jsx';
+import { filaEditable } from '../../utils/tablas.js';
 import { getStoredUser } from '../../utils/session.js';
-import { fechaBajaTexto } from '../../utils/formato.js';
+import { errorMonto, esTextoSoloLetras, fechaBajaTexto, formatearMonto, formatoMoneda, limpiarSoloNombre } from '../../utils/formato.js';
+import CampoDinero from '../../components/CampoDinero.jsx';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
@@ -88,7 +90,7 @@ export default function Servicios() {
         setForm({
             nombre: (srv.nombre || '').toUpperCase(),
             descripcion: (srv.descripcion || '').toUpperCase(),
-            precio: String(srv.precio ?? srv.costo ?? ''),
+            precio: formatearMonto(srv.precio ?? srv.costo ?? ''),
             activo: Boolean(srv.activo)
         });
         setOpenModal(true);
@@ -99,6 +101,20 @@ export default function Servicios() {
         const url = editandoId ? `${API_URL}/servicios/${editandoId}` : `${API_URL}/servicios`;
         const method = editandoId ? 'PUT' : 'POST';
 
+        if (!esTextoSoloLetras(form.nombre)) {
+            setMensaje({ tipo: 'error', texto: 'El nombre del servicio solo admite letras, acentos y espacios.' });
+            return;
+        }
+        if (form.descripcion.trim() && !esTextoSoloLetras(form.descripcion)) {
+            setMensaje({ tipo: 'error', texto: 'La descripción solo admite letras, acentos y espacios.' });
+            return;
+        }
+        const problemaMonto = errorMonto(form.precio);
+        if (problemaMonto) {
+            setMensaje({ tipo: 'error', texto: problemaMonto });
+            return;
+        }
+
         try {
             const res = await fetch(url, {
                 method,
@@ -108,7 +124,8 @@ export default function Servicios() {
                     descripcion: form.descripcion.trim().toUpperCase(),
                     precio: Number(form.precio),
                     costo: Number(form.precio),
-                    activo: Boolean(form.activo)
+                    // Un servicio NUEVO siempre se registra ACTIVO; al editar se conserva su estado
+                    activo: editandoId ? Boolean(form.activo) : true
                 })
             });
 
@@ -223,11 +240,11 @@ export default function Servicios() {
                     </TableHead>
                     <TableBody>
                         {serviciosActivos.map((s) => (
-                            <TableRow key={s.idServicio}>
+                            <TableRow key={s.idServicio} {...filaEditable(esAdmin && (() => abrirEditar(s)))}>
                                 <TableCell>{`S-${s.idServicio}`}</TableCell>
                                 <TableCell>{(s.nombre || '').toUpperCase()}</TableCell>
                                 <TableCell>{(s.descripcion || '').toUpperCase()}</TableCell>
-                                <TableCell align="right">${Number(s.precio ?? s.costo ?? 0).toFixed(2)}</TableCell>
+                                <TableCell align="right">{formatoMoneda(s.precio ?? s.costo)}</TableCell>
                                 {esAdmin && (
                                     <TableCell align="right">
                                         <Tooltip title="Modificar">
@@ -293,7 +310,7 @@ export default function Servicios() {
                                         <TableCell>{`S-${s.idServicio}`}</TableCell>
                                         <TableCell>{(s.nombre || '').toUpperCase()}</TableCell>
                                         <TableCell>{(s.descripcion || '').toUpperCase()}</TableCell>
-                                        <TableCell align="right">${Number(s.precio ?? s.costo ?? 0).toFixed(2)}</TableCell>
+                                        <TableCell align="right">{formatoMoneda(s.precio ?? s.costo)}</TableCell>
                                         <TableCell>{fechaBajaTexto(s.fechaBaja)}</TableCell>
                                         <TableCell align="right">
                                             <Tooltip title="Reactivar servicio">
@@ -328,28 +345,29 @@ export default function Servicios() {
                                 label="Nombre del Servicio"
                                 inputProps={{ maxLength: 30 }}
                                 value={form.nombre}
-                                onChange={(e) => setForm({ ...form, nombre: e.target.value.toUpperCase() })}
+                                onChange={(e) => setForm({ ...form, nombre: limpiarSoloNombre(e.target.value) })}
                             />
-                            <TextField
-                                fullWidth
-                                required
-                                type="number"
+                            <CampoDinero
                                 label="Precio del servicio"
-                                inputProps={{ min: 0.01, step: 0.01 }}
                                 value={form.precio}
-                                onChange={(e) => setForm({ ...form, precio: e.target.value })}
+                                onChange={(precio) => setForm({ ...form, precio })}
                             />
                             <TextField
                                 fullWidth
                                 label="Descripción Breve"
                                 inputProps={{ maxLength: 50 }}
                                 value={form.descripcion}
-                                onChange={(e) => setForm({ ...form, descripcion: e.target.value.toUpperCase() })}
+                                onChange={(e) => setForm({ ...form, descripcion: limpiarSoloNombre(e.target.value) })}
                             />
-                            <FormControlLabel
-                                control={<Switch checked={form.activo} onChange={(e) => setForm({ ...form, activo: e.target.checked })} />}
-                                label="Servicio activo"
-                            />
+                            {/* Al registrar, el servicio queda ACTIVO por defecto; el interruptor solo aparece al editar */}
+                            {editandoId && (
+                                <FormControlLabel
+                                    control={
+                                        <Switch checked={form.activo} onChange={(e) => setForm({ ...form, activo: e.target.checked })} />
+                                    }
+                                    label="Servicio activo"
+                                />
+                            )}
                         </Stack>
                     </DialogContent>
                     <DialogActions>

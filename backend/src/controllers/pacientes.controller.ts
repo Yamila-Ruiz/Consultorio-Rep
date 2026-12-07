@@ -74,7 +74,7 @@ const validarDatosPaciente = (datos: {
 }): string | null => {
     if (!datos.nombre || !datos.aPaterno || !datos.aMaterno) return 'Ningún campo puede quedar vacío.';
     if (!esNombrePersonaValido(datos.nombre) || !esNombrePersonaValido(datos.aPaterno) || !esNombrePersonaValido(datos.aMaterno)) {
-        return 'Nombre y apellidos solo pueden contener letras (no se permiten números).';
+        return 'Nombre y apellidos solo admiten letras, acentos y espacios (sin números ni caracteres especiales).';
     }
     if (datos.nombre.length > 50 || datos.aPaterno.length > 50 || datos.aMaterno.length > 50) {
         return 'Nombre y apellidos admiten máximo 50 caracteres.';

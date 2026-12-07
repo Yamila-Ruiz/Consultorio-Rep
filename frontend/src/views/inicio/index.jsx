@@ -29,7 +29,7 @@ const esPendiente = (cita) => ['AGENDADA', 'CONFIRMADA', 'REAGENDADA'].includes(
  * - Acciones por cita:
  *     · Confirmar ............ AGENDADA → CONFIRMADA
  *     · Asistencia ........... CONFIRMADA → ATENDIDA (el backend guarda `fechaAtencion` → módulo Asistencias)
- *     · Inasistencia ......... AGENDADA/CONFIRMADA → INASISTENCIA (multa automática solo si estaba CONFIRMADA)
+ *     · Inasistencia ......... AGENDADA/REAGENDADA/CONFIRMADA → INASISTENCIA (siempre genera multa automática)
  *     · Registrar pago ....... habilitado para CONFIRMADA o ATENDIDA sin pago previo
  *     · Agendar nueva cita ... conserva al paciente
  *
@@ -103,7 +103,9 @@ export default function Inicio() {
 
     /** ¿La cita está dentro de su bloque horario en este momento? */
     const estaEnCurso = (c) =>
-        esPendiente(c) && minutosActuales >= aMinutos(horaDeSlot(c.slotdisponibilidad?.inicio)) && minutosActuales < aMinutos(horaDeSlot(c.slotdisponibilidad?.fin));
+        esPendiente(c) &&
+        minutosActuales >= aMinutos(horaDeSlot(c.slotdisponibilidad?.inicio)) &&
+        minutosActuales < aMinutos(horaDeSlot(c.slotdisponibilidad?.fin));
 
     const totalEnCurso = citasHoy.filter(estaEnCurso).length;
 
@@ -114,8 +116,11 @@ export default function Inicio() {
      */
     const actualizarEstado = async (cita, estado) => {
         setMensaje({ tipo: '', texto: '' });
-        const generaMulta = estado === 'INASISTENCIA' && cita.estado === 'CONFIRMADA';
-        if (estado === 'INASISTENCIA' && !window.confirm(`¿Registrar inasistencia de ${nombreCompleto(cita.paciente)}?${generaMulta ? ' Se generará una multa.' : ''}`)) {
+        const generaMulta = estado === 'INASISTENCIA' && !cita.multaGenerada;
+        if (
+            estado === 'INASISTENCIA' &&
+            !window.confirm(`¿Registrar inasistencia de ${nombreCompleto(cita.paciente)}?${generaMulta ? ' Se generará una multa.' : ''}`)
+        ) {
             return;
         }
         try {
@@ -131,7 +136,7 @@ export default function Inicio() {
                 ATENDIDA: `Asistencia registrada para ${nombreCompleto(cita.paciente)}.`,
                 INASISTENCIA: `Inasistencia registrada.${generaMulta ? ' Se generó la multa correspondiente.' : ''}`
             };
-            setCitas((actuales) => actuales.map((actual) => actual.idCita === cita.idCita ? { ...actual, estado: d.estado } : actual));
+            setCitas((actuales) => actuales.map((actual) => (actual.idCita === cita.idCita ? { ...actual, estado: d.estado } : actual)));
             setMensaje({ tipo: 'success', texto: textos[estado] });
             await cargarDatos();
         } catch (e) {
@@ -168,7 +173,7 @@ export default function Inicio() {
                                 {new Date(`${hoy}T12:00:00`).toLocaleDateString('es-MX', { month: 'long' })}
                             </Typography>
                             <Typography variant="body2" color="text.secondary">
-                                {fechaLegible(hoy)}
+                                {new Date().getFullYear()}
                             </Typography>
                             <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', mt: 2 }}>
                                 <Chip color="primary" label={`${citasHoy.length} citas`} />
@@ -194,82 +199,127 @@ export default function Inicio() {
                             {terapeutasHoy.map(({ terapeuta, citas: citasTerapeuta, finalizado, primeroFinalizado }) => {
                                 const color = colorTerapeuta(terapeuta?.idTerapeuta);
                                 return (
-                                    <Fragment key={`${finalizado ? 'finalizadas' : 'pendientes'}-${terapeuta?.idTerapeuta ?? 'sin-terapeuta'}`}>
-                                    {primeroFinalizado && <Typography variant="h6">Citas finalizadas</Typography>}
-                                    <Paper variant="outlined" sx={{ p: 2, borderLeft: `6px solid ${color.borde}` }}>
-                                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1.5 }}>
-                                            <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: color.borde }} />
-                                            <Typography variant="h6" sx={{ color: color.borde }}>
-                                                {nombreCompleto(terapeuta) || 'Terapeuta no asignado'}
-                                            </Typography>
-                                        </Stack>
-                                        <Stack spacing={1.25}>
-                                            {citasTerapeuta.map((c) => {
-                                                const enCurso = estaEnCurso(c);
-                                                const porConfirmar = ['AGENDADA', 'REAGENDADA'].includes(c.estado);
-                                                const pendiente = esPendiente(c);
-                                                const puedeReagendar = pendiente || (c.estado === 'INASISTENCIA' && !c.reagendamiento);
-                                                const puedeCobrar = ['CONFIRMADA', 'ATENDIDA'].includes(c.estado) && !c.pago;
-                                                return (
-                                                    <Paper
-                                                        key={c.idCita}
-                                                        variant="outlined"
-                                                        sx={{
-                                                            p: 1.5,
-                                                            bgcolor: color.fondo,
-                                                            borderColor: enCurso ? 'primary.main' : color.borde,
-                                                            borderWidth: enCurso ? 2 : 1
-                                                        }}
-                                                    >
-                                                        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ alignItems: { md: 'center' }, justifyContent: 'space-between' }}>
-                                                            <Box sx={{ minWidth: 220 }}>
-                                                                <Typography fontWeight={800}>
-                                                                    {horaDeSlot(c.slotdisponibilidad?.inicio)} – {horaDeSlot(c.slotdisponibilidad?.fin)}
-                                                                </Typography>
-                                                                <Typography fontWeight={700}>{nombreCompleto(c.paciente)}</Typography>
-                                                                <Typography variant="body2">
-                                                                    {c.servicio?.nombre || 'Servicio'} · ${Number(c.servicio?.precio ?? c.servicio?.costo ?? 0).toFixed(2)}
-                                                                </Typography>
-                                                                <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
-                                                                    <Chip size="small" label={c.estado} color={COLOR_ESTADO[c.estado] || 'default'} />
-                                                                    {enCurso && <Chip size="small" color="primary" label="EN CURSO" />}
+                                    <Fragment
+                                        key={`${finalizado ? 'finalizadas' : 'pendientes'}-${terapeuta?.idTerapeuta ?? 'sin-terapeuta'}`}
+                                    >
+                                        {primeroFinalizado && <Typography variant="h6">Citas finalizadas</Typography>}
+                                        <Paper variant="outlined" sx={{ p: 2, borderLeft: `6px solid ${color.borde}` }}>
+                                            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1.5 }}>
+                                                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: color.borde }} />
+                                                <Typography variant="h6" sx={{ color: color.borde }}>
+                                                    {nombreCompleto(terapeuta) || 'Terapeuta no asignado'}
+                                                </Typography>
+                                            </Stack>
+                                            <Stack spacing={1.25}>
+                                                {citasTerapeuta.map((c) => {
+                                                    const enCurso = estaEnCurso(c);
+                                                    const porConfirmar = ['AGENDADA', 'REAGENDADA'].includes(c.estado);
+                                                    const pendiente = esPendiente(c);
+                                                    const puedeReagendar = pendiente || (c.estado === 'INASISTENCIA' && !c.reagendamiento);
+                                                    const puedeCobrar = ['CONFIRMADA', 'ATENDIDA'].includes(c.estado) && !c.pago;
+                                                    return (
+                                                        <Paper
+                                                            key={c.idCita}
+                                                            variant="outlined"
+                                                            sx={{
+                                                                p: 1.5,
+                                                                bgcolor: color.fondo,
+                                                                borderColor: enCurso ? 'primary.main' : color.borde,
+                                                                borderWidth: enCurso ? 2 : 1
+                                                            }}
+                                                        >
+                                                            <Stack
+                                                                direction={{ xs: 'column', md: 'row' }}
+                                                                spacing={1.5}
+                                                                sx={{ alignItems: { md: 'center' }, justifyContent: 'space-between' }}
+                                                            >
+                                                                <Box sx={{ minWidth: 220 }}>
+                                                                    <Typography fontWeight={800}>
+                                                                        {horaDeSlot(c.slotdisponibilidad?.inicio)} –{' '}
+                                                                        {horaDeSlot(c.slotdisponibilidad?.fin)}
+                                                                    </Typography>
+                                                                    <Typography fontWeight={700}>{nombreCompleto(c.paciente)}</Typography>
+                                                                    <Typography variant="body2">
+                                                                        {c.servicio?.nombre || 'Servicio'} · $
+                                                                        {Number(c.servicio?.precio ?? c.servicio?.costo ?? 0).toFixed(2)}
+                                                                    </Typography>
+                                                                    <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
+                                                                        <Chip
+                                                                            size="small"
+                                                                            label={c.estado}
+                                                                            color={COLOR_ESTADO[c.estado] || 'default'}
+                                                                        />
+                                                                        {enCurso && <Chip size="small" color="primary" label="EN CURSO" />}
+                                                                    </Stack>
+                                                                </Box>
+                                                                <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+                                                                    {porConfirmar && (
+                                                                        <Button
+                                                                            size="small"
+                                                                            variant="outlined"
+                                                                            onClick={() => actualizarEstado(c, 'CONFIRMADA')}
+                                                                        >
+                                                                            Confirmar
+                                                                        </Button>
+                                                                    )}
+                                                                    {/* Registro de asistencia: solo CONFIRMADA → ATENDIDA */}
+                                                                    {c.estado === 'CONFIRMADA' && (
+                                                                        <Button
+                                                                            size="small"
+                                                                            variant="contained"
+                                                                            color="success"
+                                                                            onClick={() => actualizarEstado(c, 'ATENDIDA')}
+                                                                        >
+                                                                            Asistencia
+                                                                        </Button>
+                                                                    )}
+                                                                    {pendiente && (
+                                                                        <Button
+                                                                            size="small"
+                                                                            variant="contained"
+                                                                            color="error"
+                                                                            onClick={() => actualizarEstado(c, 'INASISTENCIA')}
+                                                                        >
+                                                                            Inasistencia
+                                                                        </Button>
+                                                                    )}
+                                                                    <Button
+                                                                        size="small"
+                                                                        variant="outlined"
+                                                                        onClick={() => setCitaCobro(c)}
+                                                                        disabled={!puedeCobrar}
+                                                                    >
+                                                                        {c.pago ? 'Pago registrado' : 'Registrar pago'}
+                                                                    </Button>
+                                                                    {puedeReagendar && (
+                                                                        <Button
+                                                                            size="small"
+                                                                            variant="outlined"
+                                                                            onClick={() =>
+                                                                                setAgendar({
+                                                                                    open: true,
+                                                                                    idPaciente: c.idPaciente,
+                                                                                    cita: c
+                                                                                })
+                                                                            }
+                                                                        >
+                                                                            Reagendar
+                                                                        </Button>
+                                                                    )}
+                                                                    <Button
+                                                                        size="small"
+                                                                        variant="outlined"
+                                                                        onClick={() => setAgendar({ open: true, idPaciente: c.idPaciente })}
+                                                                    >
+                                                                        Agendar nueva cita
+                                                                    </Button>
                                                                 </Stack>
-                                                            </Box>
-                                                            <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
-                                                                {porConfirmar && (
-                                                                    <Button size="small" variant="outlined" onClick={() => actualizarEstado(c, 'CONFIRMADA')}>
-                                                                        Confirmar
-                                                                    </Button>
-                                                                )}
-                                                                {/* Registro de asistencia: solo CONFIRMADA → ATENDIDA */}
-                                                                {c.estado === 'CONFIRMADA' && (
-                                                                    <Button size="small" variant="contained" color="success" onClick={() => actualizarEstado(c, 'ATENDIDA')}>
-                                                                        Asistencia
-                                                                    </Button>
-                                                                )}
-                                                                {pendiente && (
-                                                                    <Button size="small" variant="contained" color="error" onClick={() => actualizarEstado(c, 'INASISTENCIA')}>
-                                                                        Inasistencia
-                                                                    </Button>
-                                                                )}
-                                                                <Button size="small" variant="outlined" onClick={() => setCitaCobro(c)} disabled={!puedeCobrar}>
-                                                                    {c.pago ? 'Pago registrado' : 'Registrar pago'}
-                                                                </Button>
-                                                                {puedeReagendar && (
-                                                                    <Button size="small" variant="outlined" onClick={() => setAgendar({ open: true, idPaciente: c.idPaciente, cita: c })}>
-                                                                        Reagendar
-                                                                    </Button>
-                                                                )}
-                                                                <Button size="small" variant="outlined" onClick={() => setAgendar({ open: true, idPaciente: c.idPaciente })}>
-                                                                    Agendar nueva cita
-                                                                </Button>
                                                             </Stack>
-                                                        </Stack>
-                                                    </Paper>
-                                                );
-                                            })}
-                                        </Stack>
-                                    </Paper>
+                                                        </Paper>
+                                                    );
+                                                })}
+                                            </Stack>
+                                        </Paper>
                                     </Fragment>
                                 );
                             })}
@@ -293,7 +343,10 @@ export default function Inicio() {
                 citaReagendar={agendar.cita}
                 onClose={() => setAgendar({ open: false, idPaciente: '' })}
                 onGuardado={() => {
-                    setMensaje({ tipo: 'success', texto: agendar.cita ? 'Cita reagendada correctamente.' : 'Nueva cita agendada conservando el paciente.' });
+                    setMensaje({
+                        tipo: 'success',
+                        texto: agendar.cita ? 'Cita reagendada correctamente.' : 'Nueva cita agendada conservando el paciente.'
+                    });
                     cargarDatos();
                 }}
             />

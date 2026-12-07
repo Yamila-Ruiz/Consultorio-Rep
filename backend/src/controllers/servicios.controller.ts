@@ -2,6 +2,10 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import { hoyUTC } from '../utils/fechas';
+import { errorMonto } from '../utils/montos';
+import { esTextoSoloLetras } from '../utils/nombreUsuario';
+
+const MSG_TEXTO = 'solo admite letras, acentos y espacios (sin números ni caracteres especiales).';
 
 export const getServicios = async (_req: Request, res: Response) => {
     try {
@@ -16,15 +20,20 @@ export const getServicios = async (_req: Request, res: Response) => {
 
 export const createServicio = async (req: Request, res: Response) => {
     const { nombre, descripcion, costo, precio } = req.body;
-    const monto = Number(costo ?? precio);
-    if (!nombre?.trim() || !(monto > 0)) {
-        return void res.status(400).json({ error: 'Nombre y costo válido son obligatorios' });
+    if (!esTextoSoloLetras(nombre)) return void res.status(400).json({ error: `El nombre del servicio ${MSG_TEXTO}` });
+    if (String(descripcion || '').trim() && !esTextoSoloLetras(descripcion)) {
+        return void res.status(400).json({ error: `La descripción ${MSG_TEXTO}` });
     }
+    const problemaMonto = errorMonto(costo ?? precio);
+    if (problemaMonto) return void res.status(400).json({ error: problemaMonto });
+    const monto = Number(costo ?? precio);
     try {
         const nuevo = await prisma.servicio.create({
             data: {
                 nombre: String(nombre).trim().toUpperCase(),
-                descripcion: String(descripcion || '').trim().toUpperCase(),
+                descripcion: String(descripcion || '')
+                    .trim()
+                    .toUpperCase(),
                 costo: monto,
                 activo: true
             }
@@ -39,6 +48,16 @@ export const createServicio = async (req: Request, res: Response) => {
 export const updateServicio = async (req: Request, res: Response) => {
     const id = Number(req.params.id);
     const { nombre, descripcion, costo, precio, activo } = req.body;
+    if (nombre !== undefined && !esTextoSoloLetras(nombre)) {
+        return void res.status(400).json({ error: `El nombre del servicio ${MSG_TEXTO}` });
+    }
+    if (descripcion !== undefined && String(descripcion).trim() && !esTextoSoloLetras(descripcion)) {
+        return void res.status(400).json({ error: `La descripción ${MSG_TEXTO}` });
+    }
+    if (costo !== undefined || precio !== undefined) {
+        const problemaMonto = errorMonto(costo ?? precio);
+        if (problemaMonto) return void res.status(400).json({ error: problemaMonto });
+    }
     try {
         const data: any = {};
         if (nombre !== undefined) data.nombre = String(nombre).trim().toUpperCase();

@@ -6,7 +6,7 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
-import { esNombrePersonaValido, generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto } from '../utils/nombreUsuario';
+import { esNombrePersonaValido, esTextoSoloLetras, generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto } from '../utils/nombreUsuario';
 import { hoyUTC } from '../utils/fechas';
 
 /** Resultado del manejo de citas al dar de baja a un terapeuta. */
@@ -172,7 +172,10 @@ export const updateTerapeuta = async (req: Request, res: Response) => {
             return void res.status(400).json({ error: 'No se permiten campos vacíos.' });
         }
         if (!esNombrePersonaValido(nuevoNombre) || !esNombrePersonaValido(nuevoAPaterno) || !esNombrePersonaValido(nuevoAMaterno)) {
-            return void res.status(400).json({ error: 'Nombre y apellidos solo pueden contener letras (no se permiten números).' });
+            return void res.status(400).json({ error: 'Nombre y apellidos solo admiten letras, acentos y espacios (sin números ni caracteres especiales).' });
+        }
+        if (!esTextoSoloLetras(nuevaEsp)) {
+            return void res.status(400).json({ error: 'La especialidad solo admite letras, acentos y espacios.' });
         }
         if (!nuevoTel) {
             return void res.status(400).json({ error: 'El teléfono debe tener exactamente 10 dígitos.' });

@@ -37,7 +37,7 @@ export const getResumen = async (_req: Request, res: Response) => {
  * GET /api/reportes/ingresos?desde=YYYY-MM-DD&hasta=YYYY-MM-DD
  *
  * Suma el `monto` de la tabla `pago` para un día específico o un periodo, con desglose tabular.
- * Validación: el rango debe ser coherente (desde ≤ hasta).
+ * Validación: en un periodo la fecha `hasta` debe ser POSTERIOR a `desde` (un solo día se pide con `?fecha=`).
  */
 export const getIngresos = async (req: Request, res: Response) => {
     const fecha = req.query.fecha ? fechaISOaUTC(req.query.fecha) : null;
@@ -47,8 +47,8 @@ export const getIngresos = async (req: Request, res: Response) => {
     if (!desde || !hasta) {
         return void res.status(400).json({ error: 'Indica una fecha válida o un periodo (desde / hasta).' });
     }
-    if (desde > hasta) {
-        return void res.status(400).json({ error: 'La fecha inicial no puede ser mayor a la final.' });
+    if (!fecha && hasta <= desde) {
+        return void res.status(400).json({ error: 'La fecha "Hasta" debe ser posterior a la fecha "Desde".' });
     }
 
     try {
@@ -59,7 +59,11 @@ export const getIngresos = async (req: Request, res: Response) => {
                 include: {
                     facturacionDetalle: true,
                     cita: { include: { paciente: true, servicio: true, slotdisponibilidad: { include: { terapeuta: true } } } },
-                    multa: { include: { cita: { include: { paciente: true, servicio: true, slotdisponibilidad: { include: { terapeuta: true } } } } } }
+                    multa: {
+                        include: {
+                            cita: { include: { paciente: true, servicio: true, slotdisponibilidad: { include: { terapeuta: true } } } }
+                        }
+                    }
                 },
                 orderBy: [{ fecha: 'desc' }, { idPago: 'desc' }]
             }),
@@ -85,8 +89,7 @@ const ESTADOS_CITA = ['AGENDADA', 'CONFIRMADA', 'ATENDIDA', 'INASISTENCIA', 'CAN
 type ConteoEstados = Record<(typeof ESTADOS_CITA)[number], number>;
 
 /** Conteo inicial en cero para cada estado. */
-const conteoVacio = (): ConteoEstados =>
-    Object.fromEntries(ESTADOS_CITA.map((e) => [e, 0])) as ConteoEstados;
+const conteoVacio = (): ConteoEstados => Object.fromEntries(ESTADOS_CITA.map((e) => [e, 0])) as ConteoEstados;
 
 /**
  * GET /api/reportes/citas?desde=YYYY-MM-DD&hasta=YYYY-MM-DD
@@ -108,8 +111,8 @@ export const getReporteCitas = async (req: Request, res: Response) => {
     if (!desde || !hasta) {
         return void res.status(400).json({ error: 'Indica un periodo válido (desde / hasta).' });
     }
-    if (desde > hasta) {
-        return void res.status(400).json({ error: 'La fecha inicial no puede ser mayor a la final.' });
+    if (hasta <= desde) {
+        return void res.status(400).json({ error: 'La fecha "Hasta" debe ser posterior a la fecha "Desde".' });
     }
 
     try {

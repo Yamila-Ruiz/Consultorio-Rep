@@ -27,6 +27,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Grid from '@mui/material/Grid';
 import { IconArrowLeft, IconEdit, IconRefresh, IconTrash, IconUserPlus } from '@tabler/icons-react';
 import PageCard from '../../components/PageCard.jsx';
+import { filaEditable } from '../../utils/tablas.js';
 import { cumplePoliticaPassword, esNombrePersonaValido, limpiarSoloNombre, previewUsuario, usuarioEnEdicion } from '../../utils/formato.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
@@ -111,8 +112,12 @@ export default function Recepcionistas() {
             setErrorModal('No se permiten campos vacíos.');
             return;
         }
-        if (!esNombrePersonaValido(formReg.nombre) || !esNombrePersonaValido(formReg.aPaterno) || !esNombrePersonaValido(formReg.aMaterno)) {
-            setErrorModal('Nombre y apellidos solo pueden contener letras (no se permiten números).');
+        if (
+            !esNombrePersonaValido(formReg.nombre) ||
+            !esNombrePersonaValido(formReg.aPaterno) ||
+            !esNombrePersonaValido(formReg.aMaterno)
+        ) {
+            setErrorModal('Nombre y apellidos solo admiten letras, acentos y espacios (sin números ni caracteres especiales).');
             return;
         }
         if (!/[A-ZÁÉÍÓÚÑ]/.test(formReg.contrasena)) {
@@ -174,8 +179,12 @@ export default function Recepcionistas() {
             setErrorModal('No puedes dejar ningún campo de nombre o apellidos en blanco.');
             return;
         }
-        if (!esNombrePersonaValido(editItem.nombre) || !esNombrePersonaValido(editItem.aPaterno) || !esNombrePersonaValido(editItem.aMaterno)) {
-            setErrorModal('Nombre y apellidos solo pueden contener letras (no se permiten números).');
+        if (
+            !esNombrePersonaValido(editItem.nombre) ||
+            !esNombrePersonaValido(editItem.aPaterno) ||
+            !esNombrePersonaValido(editItem.aMaterno)
+        ) {
+            setErrorModal('Nombre y apellidos solo admiten letras, acentos y espacios (sin números ni caracteres especiales).');
             return;
         }
 
@@ -210,6 +219,19 @@ export default function Recepcionistas() {
         } catch {
             setErrorModal('Error de conexión con el servidor');
         }
+    };
+
+    /** Abre el formulario de edición (botón "Editar" o doble clic sobre la fila). */
+    const abrirEditar = (r) => {
+        setErrorModal('');
+        setEditItem({
+            ...r,
+            nombre: (r.nombre || '').toUpperCase(),
+            aPaterno: (r.aPaterno || '').toUpperCase(),
+            aMaterno: (r.aMaterno || '').toUpperCase(),
+            contactoTelefonico: formatearTelefono(r.contactoTelefonico)
+        });
+        setOpenEditar(true);
     };
 
     const handleDarDeBaja = async (item) => {
@@ -300,28 +322,16 @@ export default function Recepcionistas() {
                     </TableHead>
                     <TableBody>
                         {activas.map((r) => (
-                            <TableRow key={r.idRecepcionista}>
+                            <TableRow key={r.idRecepcionista} {...filaEditable(() => abrirEditar(r))}>
                                 <TableCell>{`R-${r.idRecepcionista}`}</TableCell>
                                 <TableCell>{formatearNombre(r)}</TableCell>
                                 <TableCell>{formatearTelefono(r.contactoTelefonico)}</TableCell>
-                                <TableCell className="texto-original">{r.usuario?.nombreUsuario || generarUsuarioRecepcionista(r.nombre)}</TableCell>
+                                <TableCell className="texto-original">
+                                    {r.usuario?.nombreUsuario || generarUsuarioRecepcionista(r.nombre)}
+                                </TableCell>
                                 <TableCell align="right">
                                     <Tooltip title="Editar">
-                                        <IconButton
-                                            size="small"
-                                            color="primary"
-                                            onClick={() => {
-                                                setErrorModal('');
-                                                setEditItem({
-                                                    ...r,
-                                                    nombre: (r.nombre || '').toUpperCase(),
-                                                    aPaterno: (r.aPaterno || '').toUpperCase(),
-                                                    aMaterno: (r.aMaterno || '').toUpperCase(),
-                                                    contactoTelefonico: formatearTelefono(r.contactoTelefonico)
-                                                });
-                                                setOpenEditar(true);
-                                            }}
-                                        >
+                                        <IconButton size="small" color="primary" onClick={() => abrirEditar(r)}>
                                             <IconEdit size={18} />
                                         </IconButton>
                                     </Tooltip>
@@ -531,7 +541,10 @@ export default function Recepcionistas() {
                                 />
                                 <FormControlLabel
                                     control={
-                                        <Switch checked={Boolean(editItem.activo)} onChange={(e) => setEditItem({ ...editItem, activo: e.target.checked })} />
+                                        <Switch
+                                            checked={Boolean(editItem.activo)}
+                                            onChange={(e) => setEditItem({ ...editItem, activo: e.target.checked })}
+                                        />
                                     }
                                     label="Recepcionista activa"
                                 />

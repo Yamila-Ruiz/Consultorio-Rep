@@ -2,8 +2,9 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import { hoyUTC } from '../utils/fechas';
+import { errorMonto } from '../utils/montos';
 
-const COSTO_MULTA_FIJO = 200.00;
+const COSTO_MULTA_FIJO = 200.0;
 
 export const getMultas = async (_req: Request, res: Response) => {
     try {
@@ -29,8 +30,14 @@ export const getMultas = async (_req: Request, res: Response) => {
 export const createMulta = async (req: Request, res: Response) => {
     const { idCita, monto } = req.body ?? {};
     if (!idCita) return void res.status(400).json({ error: 'Debes seleccionar una cita' });
-    // Monto opcional capturado desde Pagos → "Agregar multa"; si no es válido se aplica la tarifa fija
-    const montoFinal = Number(monto) > 0 ? Number(monto) : COSTO_MULTA_FIJO;
+    // Monto opcional capturado desde Pagos → "Agregar multa"; si no se envía se aplica la tarifa fija.
+    // Si se envía debe respetar DECIMAL(10,2): > 0, máximo 8 enteros y 2 decimales.
+    const enviado = monto !== undefined && monto !== null && String(monto).trim() !== '';
+    if (enviado) {
+        const problemaMonto = errorMonto(monto);
+        if (problemaMonto) return void res.status(400).json({ error: problemaMonto });
+    }
+    const montoFinal = enviado ? Number(monto) : COSTO_MULTA_FIJO;
 
     try {
         const existente = await prisma.multa.findFirst({

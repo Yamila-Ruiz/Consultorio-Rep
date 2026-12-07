@@ -6,7 +6,7 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
-import { esNombrePersonaValido, etiquetaPerfil, generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto, validarContrasenaSegura } from '../utils/nombreUsuario';
+import { esNombrePersonaValido, esTextoSoloLetras, etiquetaPerfil, generarNombreUsuarioUnico, limpiarTelefono, normalizarTexto, validarContrasenaSegura } from '../utils/nombreUsuario';
 import { hashSha256, verificarContrasena } from '../utils/seguridad';
 
 /**
@@ -98,13 +98,16 @@ export const registrarUsuario = async (req: Request, res: Response) => {
         return void res.status(400).json({ error: 'Todos los campos personales son obligatorios' });
     }
     if (!esNombrePersonaValido(nombreN) || !esNombrePersonaValido(aPaternoN) || !esNombrePersonaValido(aMaternoN)) {
-        return void res.status(400).json({ error: 'Nombre y apellidos solo pueden contener letras (no se permiten números).' });
+        return void res.status(400).json({ error: 'Nombre y apellidos solo admiten letras, acentos y espacios (sin números ni caracteres especiales).' });
     }
     if (!telefono) {
         return void res.status(400).json({ error: 'El teléfono debe tener exactamente 10 dígitos' });
     }
     if (rolUpper === 'TERAPEUTA' && !especialidadN) {
         return void res.status(400).json({ error: 'La especialidad es obligatoria' });
+    }
+    if (rolUpper === 'TERAPEUTA' && !esTextoSoloLetras(especialidadN)) {
+        return void res.status(400).json({ error: 'La especialidad solo admite letras, acentos y espacios.' });
     }
     const errPass = validarContrasenaSegura(contrasena);
     if (errPass) return void res.status(400).json({ error: errPass });

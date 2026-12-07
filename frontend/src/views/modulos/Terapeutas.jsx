@@ -39,11 +39,19 @@ import {
     IconUserPlus
 } from '@tabler/icons-react';
 import PageCard from '../../components/PageCard.jsx';
-import { cumplePoliticaPassword, esNombrePersonaValido, fechaBajaTexto, limpiarSoloNombre, previewUsuario, usuarioEnEdicion } from '../../utils/formato.js';
+import { filaEditable } from '../../utils/tablas.js';
+import {
+    cumplePoliticaPassword,
+    esNombrePersonaValido,
+    esTextoSoloLetras,
+    fechaBajaTexto,
+    limpiarSoloNombre,
+    previewUsuario,
+    usuarioEnEdicion
+} from '../../utils/formato.js';
 import { getStoredUser } from '../../utils/session.js';
 
-const resumenCitasDeBaja = (citas) =>
-    citas ? ` Citas reasignadas: ${citas.reasignadas}. Citas canceladas: ${citas.canceladas}.` : '';
+const resumenCitasDeBaja = (citas) => (citas ? ` Citas reasignadas: ${citas.reasignadas}. Citas canceladas: ${citas.canceladas}.` : '');
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
@@ -164,6 +172,8 @@ export default function Terapeutas() {
     const usuarioActual = getStoredUser();
     const rol = String(usuarioActual?.rol || '').toLowerCase();
     const esAdmin = rol === 'administrador';
+    /** Administrador y Recepcionista pueden generar bloques recurrentes de disponibilidad. */
+    const puedeBloquesRecurrentes = esAdmin || rol === 'recepcionista';
     const mananaISO = obtenerMananaLocalISO();
 
     const [terapeutas, setTerapeutas] = useState([]);
@@ -206,7 +216,7 @@ export default function Terapeutas() {
         inicio: '09:00'
     });
 
-    // Modal Bloques Recurrentes con botones de días de semana (solo Administrador)
+    // Modal Bloques Recurrentes con botones de días de semana (Administrador y Recepcionista)
     const [openRecurrente, setOpenRecurrente] = useState(false);
     const [formRecurrente, setFormRecurrente] = useState({
         idTerapeuta: '',
@@ -284,9 +294,12 @@ export default function Terapeutas() {
         if (
             !esNombrePersonaValido(formTerapeuta.nombre) ||
             !esNombrePersonaValido(formTerapeuta.aPaterno) ||
-            !esNombrePersonaValido(formTerapeuta.aMaterno)
+            !esNombrePersonaValido(formTerapeuta.aMaterno) ||
+            !esTextoSoloLetras(formTerapeuta.especialidad)
         ) {
-            setErrorModal('Nombre y apellidos solo pueden contener letras (no se permiten números).');
+            setErrorModal(
+                'Nombre, apellidos y especialidad solo admiten letras, acentos y espacios (sin números ni caracteres especiales).'
+            );
             return;
         }
         if (!/[A-ZÁÉÍÓÚÑ]/.test(formTerapeuta.contrasena)) {
@@ -365,9 +378,12 @@ export default function Terapeutas() {
         if (
             !esNombrePersonaValido(terapeutaEdit.nombre) ||
             !esNombrePersonaValido(terapeutaEdit.aPaterno) ||
-            !esNombrePersonaValido(terapeutaEdit.aMaterno)
+            !esNombrePersonaValido(terapeutaEdit.aMaterno) ||
+            !esTextoSoloLetras(terapeutaEdit.especialidad)
         ) {
-            setErrorModal('Nombre y apellidos solo pueden contener letras (no se permiten números).');
+            setErrorModal(
+                'Nombre, apellidos y especialidad solo admiten letras, acentos y espacios (sin números ni caracteres especiales).'
+            );
             return;
         }
 
@@ -402,7 +418,9 @@ export default function Terapeutas() {
 
             setMensaje({
                 tipo: 'success',
-                texto: `Datos del terapeuta actualizados (Usuario: ${data.usuario?.nombreUsuario || usuarioActualizado}).` + resumenCitasDeBaja(data.citas)
+                texto:
+                    `Datos del terapeuta actualizados (Usuario: ${data.usuario?.nombreUsuario || usuarioActualizado}).` +
+                    resumenCitasDeBaja(data.citas)
             });
             setErrorModal('');
             setOpenEditar(false);
@@ -641,6 +659,21 @@ export default function Terapeutas() {
     const terapeutasActivos = terapeutas.filter((t) => Boolean(t.activo));
     const terapeutasInactivos = terapeutas.filter((t) => !Boolean(t.activo));
 
+    /** Abre el formulario de edición del terapeuta (botón "Editar" o doble clic sobre la fila). */
+    const abrirEditar = (t) => {
+        setErrorModal('');
+        setTerapeutaEdit({
+            ...t,
+            nombre: (t.nombre || '').toUpperCase(),
+            aPaterno: (t.aPaterno || '').toUpperCase(),
+            aMaterno: (t.aMaterno || '').toUpperCase(),
+            especialidad: (t.especialidad || '').toUpperCase(),
+            contactoTelefonico: formatearTelefono(t.contactoTelefonico),
+            activo: true
+        });
+        setOpenEditar(true);
+    };
+
     const slotsFiltrados = useMemo(
         () =>
             ordenarSlotsPorFechaYHora(
@@ -687,37 +720,37 @@ export default function Terapeutas() {
                     <Button variant="outlined" color="primary" startIcon={<IconClock size={18} />} onClick={abrirModalNuevoSlot}>
                         Agregar Horario
                     </Button>
+                    {puedeBloquesRecurrentes && (
+                        <Button
+                            variant="outlined"
+                            color="secondary"
+                            startIcon={<IconCalendarRepeat size={18} />}
+                            onClick={() => {
+                                setErrorModal('');
+                                setFormRecurrente({
+                                    idTerapeuta: '',
+                                    diasSeleccionados: [1, 2, 3, 4, 5, 6],
+                                    fechaInicio: obtenerMananaLocalISO(),
+                                    fechaFin: obtenerMananaLocalISO()
+                                });
+                                setOpenRecurrente(true);
+                            }}
+                        >
+                            Bloques Recurrentes
+                        </Button>
+                    )}
                     {esAdmin && (
-                        <>
-                            <Button
-                                variant="outlined"
-                                color="secondary"
-                                startIcon={<IconCalendarRepeat size={18} />}
-                                onClick={() => {
-                                    setErrorModal('');
-                                    setFormRecurrente({
-                                        idTerapeuta: '',
-                                        diasSeleccionados: [1, 2, 3, 4, 5, 6],
-                                        fechaInicio: obtenerMananaLocalISO(),
-                                        fechaFin: obtenerMananaLocalISO()
-                                    });
-                                    setOpenRecurrente(true);
-                                }}
-                            >
-                                Bloques Recurrentes
-                            </Button>
-                            <Button
-                                variant="contained"
-                                color="primary"
-                                startIcon={<IconUserPlus size={18} />}
-                                onClick={() => {
-                                    setErrorModal('');
-                                    setOpenRegistro(true);
-                                }}
-                            >
-                                Registrar Terapeuta
-                            </Button>
-                        </>
+                        <Button
+                            variant="contained"
+                            color="primary"
+                            startIcon={<IconUserPlus size={18} />}
+                            onClick={() => {
+                                setErrorModal('');
+                                setOpenRegistro(true);
+                            }}
+                        >
+                            Registrar Terapeuta
+                        </Button>
                     )}
                     <Button variant="outlined" size="small" startIcon={<IconArrowLeft size={16} />} onClick={() => navigate('/')}>
                         Inicio
@@ -769,34 +802,20 @@ export default function Terapeutas() {
                     </TableHead>
                     <TableBody>
                         {terapeutasActivos.map((t) => (
-                            <TableRow key={t.idTerapeuta}>
+                            <TableRow key={t.idTerapeuta} {...filaEditable(esAdmin && (() => abrirEditar(t)))}>
                                 <TableCell>{`T-${t.idTerapeuta}`}</TableCell>
                                 <TableCell>{(t.nombre || '').toUpperCase()}</TableCell>
                                 <TableCell>{(t.aPaterno || '').toUpperCase()}</TableCell>
                                 <TableCell>{(t.aMaterno || '').toUpperCase()}</TableCell>
                                 <TableCell>{(t.especialidad || '').toUpperCase()}</TableCell>
                                 <TableCell>{formatearTelefono(t.contactoTelefonico)}</TableCell>
-                                <TableCell className="texto-original">{t.usuario?.nombreUsuario || generarUsuarioTerapeuta(t.nombre)}</TableCell>
+                                <TableCell className="texto-original">
+                                    {t.usuario?.nombreUsuario || generarUsuarioTerapeuta(t.nombre)}
+                                </TableCell>
                                 {esAdmin && (
                                     <TableCell align="right">
                                         <Tooltip title="Editar">
-                                            <IconButton
-                                                size="small"
-                                                color="primary"
-                                                onClick={() => {
-                                                    setErrorModal('');
-                                                    setTerapeutaEdit({
-                                                        ...t,
-                                                        nombre: (t.nombre || '').toUpperCase(),
-                                                        aPaterno: (t.aPaterno || '').toUpperCase(),
-                                                        aMaterno: (t.aMaterno || '').toUpperCase(),
-                                                        especialidad: (t.especialidad || '').toUpperCase(),
-                                                        contactoTelefonico: formatearTelefono(t.contactoTelefonico),
-                                                        activo: true
-                                                    });
-                                                    setOpenEditar(true);
-                                                }}
-                                            >
+                                            <IconButton size="small" color="primary" onClick={() => abrirEditar(t)}>
                                                 <IconEdit size={18} />
                                             </IconButton>
                                         </Tooltip>
@@ -899,12 +918,11 @@ export default function Terapeutas() {
             {/* Calendario de Horarios de Disponibilidad */}
             <Stack
                 direction={{ xs: 'column', md: 'row' }}
-               
-               
+
                 spacing={2}
                 sx={{ alignItems: { xs: 'stretch', md: 'center' }, justifyContent: 'space-between', mb: 2.5 }}
             >
-                <Typography variant="h4">Horarios de Disponibilidad Registrados</Typography>
+                <Typography variant="h4">Horarios de Disponibilidad</Typography>
 
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}>
                     <TextField
@@ -980,30 +998,42 @@ export default function Terapeutas() {
                                         title={tieneHorarios ? `${cantidadHorarios} horario(s) registrado(s)` : 'Sin horarios registrados'}
                                         arrow
                                     >
-                    <span>
-                      <Button
-                          fullWidth
-                          disabled={!tieneHorarios}
-                          onClick={() => setDiaSlotSeleccionado(celda.fechaISO)}
-                          sx={{
-                              minWidth: 0,
-                              height: 42,
-                              borderRadius: 2,
-                              fontWeight: tieneHorarios ? 700 : 400,
-                              bgcolor: estaSeleccionado ? 'primary.main' : tieneHorarios ? 'primary.lighter' : 'transparent',
-                              color: estaSeleccionado ? 'primary.contrastText' : tieneHorarios ? 'primary.dark' : 'text.disabled',
-                              '&:hover': {
-                                  bgcolor: estaSeleccionado ? 'primary.dark' : tieneHorarios ? 'primary.light' : 'transparent'
-                              },
-                              '&.Mui-disabled': {
-                                  color: 'text.disabled',
-                                  bgcolor: 'transparent'
-                              }
-                          }}
-                      >
-                        {celda.dia}
-                      </Button>
-                    </span>
+                                        <span>
+                                            <Button
+                                                fullWidth
+                                                disabled={!tieneHorarios}
+                                                onClick={() => setDiaSlotSeleccionado(celda.fechaISO)}
+                                                sx={{
+                                                    minWidth: 0,
+                                                    height: 42,
+                                                    borderRadius: 2,
+                                                    fontWeight: tieneHorarios ? 700 : 400,
+                                                    bgcolor: estaSeleccionado
+                                                        ? 'primary.main'
+                                                        : tieneHorarios
+                                                          ? 'primary.lighter'
+                                                          : 'transparent',
+                                                    color: estaSeleccionado
+                                                        ? 'primary.contrastText'
+                                                        : tieneHorarios
+                                                          ? 'primary.dark'
+                                                          : 'text.disabled',
+                                                    '&:hover': {
+                                                        bgcolor: estaSeleccionado
+                                                            ? 'primary.dark'
+                                                            : tieneHorarios
+                                                              ? 'primary.light'
+                                                              : 'transparent'
+                                                    },
+                                                    '&.Mui-disabled': {
+                                                        color: 'text.disabled',
+                                                        bgcolor: 'transparent'
+                                                    }
+                                                }}
+                                            >
+                                                {celda.dia}
+                                            </Button>
+                                        </span>
                                     </Tooltip>
                                 );
                             })}
@@ -1014,8 +1044,8 @@ export default function Terapeutas() {
                         {slotsFiltrados.length === 0 ? (
                             <Box sx={{ py: 4, textAlign: 'center' }}>
                                 <Typography color="text.secondary">
-                                    No hay horarios registrados a partir de mañana con los filtros seleccionados. Usa &quot;Agregar Horario&quot; para
-                                    habilitar bloques de 1 hora.
+                                    No hay horarios registrados a partir de mañana con los filtros seleccionados. Usa &quot;Agregar
+                                    Horario&quot; para habilitar bloques de 1 hora.
                                 </Typography>
                             </Box>
                         ) : !diaSlotSeleccionado || slotsDelDiaSeleccionado.length === 0 ? (
@@ -1048,7 +1078,10 @@ export default function Terapeutas() {
                                                         bgcolor: disponible ? 'success.lighter' : 'action.hover'
                                                     }}
                                                 >
-                                                    <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 0.5 }}>
+                                                    <Stack
+                                                        direction="row"
+                                                        sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 0.5 }}
+                                                    >
                                                         <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
                                                             <IconClock size={16} />
                                                             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
@@ -1057,10 +1090,18 @@ export default function Terapeutas() {
                                                         </Stack>
 
                                                         <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                                                            <Chip label={disponible ? 'DISPONIBLE' : 'OCUPADO'} color={disponible ? 'success' : 'default'} size="small" />
+                                                            <Chip
+                                                                label={disponible ? 'DISPONIBLE' : 'OCUPADO'}
+                                                                color={disponible ? 'success' : 'default'}
+                                                                size="small"
+                                                            />
                                                             {disponible && (
                                                                 <Tooltip title="Eliminar horario">
-                                                                    <IconButton size="small" color="error" onClick={() => handleEliminarSlot(s.idSlot)}>
+                                                                    <IconButton
+                                                                        size="small"
+                                                                        color="error"
+                                                                        onClick={() => handleEliminarSlot(s.idSlot)}
+                                                                    >
                                                                         <IconTrash size={16} />
                                                                     </IconButton>
                                                                 </Tooltip>
@@ -1126,15 +1167,6 @@ export default function Terapeutas() {
                                     onChange={(e) => setFormTerapeuta({ ...formTerapeuta, aMaterno: limpiarSoloNombre(e.target.value) })}
                                 />
                             </Grid>
-                            <Grid size={{ xs: 12 }}>
-                                <TextField
-                                    fullWidth
-                                    disabled
-                                    label="Usuario asignado automáticamente"
-                                    value={generarUsuarioTerapeuta(formTerapeuta.nombre) || 'ter.nombre'}
-                                    helperText="Se asigna automáticamente al guardar"
-                                />
-                            </Grid>
                             <Grid size={{ xs: 12, sm: 6 }}>
                                 <TextField
                                     fullWidth
@@ -1142,7 +1174,9 @@ export default function Terapeutas() {
                                     label="Teléfono"
                                     inputProps={{ maxLength: 13 }}
                                     value={formTerapeuta.contactoTelefonico}
-                                    onChange={(e) => setFormTerapeuta({ ...formTerapeuta, contactoTelefonico: formatearTelefono(e.target.value) })}
+                                    onChange={(e) =>
+                                        setFormTerapeuta({ ...formTerapeuta, contactoTelefonico: formatearTelefono(e.target.value) })
+                                    }
                                 />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 6 }}>
@@ -1152,7 +1186,9 @@ export default function Terapeutas() {
                                     label="Especialidad"
                                     inputProps={{ maxLength: 30 }}
                                     value={formTerapeuta.especialidad}
-                                    onChange={(e) => setFormTerapeuta({ ...formTerapeuta, especialidad: e.target.value.toUpperCase() })}
+                                    onChange={(e) =>
+                                        setFormTerapeuta({ ...formTerapeuta, especialidad: limpiarSoloNombre(e.target.value) })
+                                    }
                                 />
                             </Grid>
                             <Grid size={{ xs: 12 }}>
@@ -1163,7 +1199,6 @@ export default function Terapeutas() {
                                     label="Contraseña"
                                     inputProps={{ maxLength: 30 }}
                                     error={Boolean(formTerapeuta.contrasena) && !cumplePoliticaPassword(formTerapeuta.contrasena)}
-                                    helperText="Incluye al menos una letra mayúscula y dos números."
                                     value={formTerapeuta.contrasena}
                                     onChange={(e) => setFormTerapeuta({ ...formTerapeuta, contrasena: e.target.value })}
                                 />
@@ -1228,7 +1263,9 @@ export default function Terapeutas() {
                                     label="Especialidad"
                                     inputProps={{ maxLength: 30 }}
                                     value={terapeutaEdit.especialidad || ''}
-                                    onChange={(e) => setTerapeutaEdit({ ...terapeutaEdit, especialidad: e.target.value.toUpperCase() })}
+                                    onChange={(e) =>
+                                        setTerapeutaEdit({ ...terapeutaEdit, especialidad: limpiarSoloNombre(e.target.value) })
+                                    }
                                 />
                                 <TextField
                                     fullWidth
@@ -1236,7 +1273,9 @@ export default function Terapeutas() {
                                     label="Teléfono"
                                     inputProps={{ maxLength: 13 }}
                                     value={terapeutaEdit.contactoTelefonico || ''}
-                                    onChange={(e) => setTerapeutaEdit({ ...terapeutaEdit, contactoTelefonico: formatearTelefono(e.target.value) })}
+                                    onChange={(e) =>
+                                        setTerapeutaEdit({ ...terapeutaEdit, contactoTelefonico: formatearTelefono(e.target.value) })
+                                    }
                                 />
                                 <FormControlLabel
                                     control={
@@ -1259,7 +1298,7 @@ export default function Terapeutas() {
                 )}
             </Dialog>
 
-            {/* Modal: Bloques Recurrentes de Disponibilidad (Administrador) */}
+            {/* Modal: Bloques Recurrentes de Disponibilidad (Administrador y Recepcionista) */}
             <Dialog open={openRecurrente} onClose={() => !generandoBloques && setOpenRecurrente(false)} maxWidth="sm" fullWidth>
                 <Box component="form" onSubmit={handleGenerarBloquesRecurrentes}>
                     <DialogTitle>Generar Bloques de Horarios Recurrentes</DialogTitle>
@@ -1326,7 +1365,10 @@ export default function Terapeutas() {
                                         required
                                         type="date"
                                         label="Repetir hasta fecha"
-                                        slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: formRecurrente.fechaInicio || mananaISO } }}
+                                        slotProps={{
+                                            inputLabel: { shrink: true },
+                                            htmlInput: { min: formRecurrente.fechaInicio || mananaISO }
+                                        }}
                                         value={formRecurrente.fechaFin}
                                         onChange={(e) => setFormRecurrente({ ...formRecurrente, fechaFin: e.target.value })}
                                     />

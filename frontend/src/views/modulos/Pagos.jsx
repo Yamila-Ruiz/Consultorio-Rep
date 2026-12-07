@@ -26,7 +26,19 @@ import {
     Typography
 } from '@mui/material';
 import PageCard from '../../components/PageCard.jsx';
-import { citaDePago, esNombreFacturacionValido, metodoLegible, METODOS_PAGO, obtenerUltimoNombreFacturacion } from '../../utils/formato.js';
+import {
+    citaDePago,
+    errorMonto,
+    errorPeriodo,
+    esNombreFacturacionValido,
+    formatearMonto,
+    limpiarSoloNombre,
+    metodoLegible,
+    METODOS_PAGO,
+    obtenerUltimoNombreFacturacion,
+    sumarDiasISO
+} from '../../utils/formato.js';
+import CampoDinero from '../../components/CampoDinero.jsx';
 import { COLOR_MULTA, estiloFilaMulta } from '../../utils/colores.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
@@ -37,6 +49,10 @@ export default function Pagos() {
     const [pagos, setPagos] = useState([]);
     const [citas, setCitas] = useState([]);
     const [busqueda, setBusqueda] = useState('');
+    // Búsqueda por fecha de registro del pago: solo `fechaDesde` = ese día; con `fechaHasta` = periodo
+    const [fechaDesde, setFechaDesde] = useState('');
+    const [fechaHasta, setFechaHasta] = useState('');
+    const errorFechas = errorPeriodo(fechaDesde, fechaHasta);
     const [error, setError] = useState('');
     const [exito, setExito] = useState('');
 
@@ -52,15 +68,12 @@ export default function Pagos() {
     // Modal Agregar Multa
     const [modalMulta, setModalMulta] = useState(false);
     const [citaMulta, setCitaMulta] = useState('');
-    const [montoMulta, setMontoMulta] = useState('200');
+    const [montoMulta, setMontoMulta] = useState('200.00');
     const [guardandoMulta, setGuardandoMulta] = useState(false);
 
     const cargar = async () => {
         try {
-            const [respuestaPagos, respuestaCitas] = await Promise.all([
-                fetch(`${API_URL}/pagos`),
-                fetch(`${API_URL}/citas`)
-            ]);
+            const [respuestaPagos, respuestaCitas] = await Promise.all([fetch(`${API_URL}/pagos`), fetch(`${API_URL}/citas`)]);
             const [datosPagos, datosCitas] = await Promise.all([respuestaPagos.json(), respuestaCitas.json()]);
             if (!respuestaPagos.ok) throw new Error(datosPagos.error || 'No se pudieron cargar los pagos');
             if (!respuestaCitas.ok) throw new Error(datosCitas.error || 'No se pudieron cargar las citas');
@@ -82,9 +95,16 @@ export default function Pagos() {
                 const c = citaDePago(p) || {};
                 const texto =
                     `${p.esMulta ? 'multa ' : ''}${nombre(c.paciente)} ${c.servicio?.nombre || ''} ${c.slotdisponibilidad?.terapeuta ? nombre(c.slotdisponibilidad.terapeuta) : ''} ${p.metodo || ''} ${p.nombreFacturacion || ''}`.toLowerCase();
-                return texto.includes(busqueda.toLowerCase());
+                if (!texto.includes(busqueda.toLowerCase())) return false;
+                // Fecha de registro del pago (columna `pago.fecha`)
+                const fecha = String(p.fecha || '').slice(0, 10);
+                if (errorFechas) return false;
+                if (fechaDesde && !fechaHasta) return fecha === fechaDesde;
+                if (fechaDesde && fecha < fechaDesde) return false;
+                if (fechaHasta && fecha > fechaHasta) return false;
+                return true;
             }),
-        [pagos, busqueda]
+        [pagos, busqueda, fechaDesde, fechaHasta, errorFechas]
     );
 
     const total = filtrados.reduce((s, p) => s + Number(p.monto || 0), 0);
@@ -109,7 +129,7 @@ export default function Pagos() {
         setCitaSeleccionada(idCitaStr);
         const encontrada = citasSinPago.find((c) => String(c.idCita) === String(idCitaStr));
         if (encontrada) {
-            setMontoManual(String(encontrada.servicio?.precio ?? encontrada.servicio?.costo ?? ''));
+            setMontoManual(formatearMonto(encontrada.servicio?.precio ?? encontrada.servicio?.costo ?? ''));
         }
     };
 
@@ -118,8 +138,13 @@ export default function Pagos() {
             setError('Selecciona una cita para registrar el pago.');
             return;
         }
+        const problemaMonto = errorMonto(montoManual);
+        if (problemaMonto) {
+            setError(problemaMonto);
+            return;
+        }
         if (facturacion && !esNombreFacturacionValido(nombreFacturacion)) {
-            setError('Para solicitar factura captura solo el nombre (sin RFC ni números).');
+            setError('El nombre de facturación solo admite letras, acentos y espacios (sin RFC, números ni caracteres especiales).');
             return;
         }
 
@@ -131,7 +156,7 @@ export default function Pagos() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     idCita: citaActiva.idCita,
-                    monto: Number(montoManual || citaActiva.servicio?.precio || citaActiva.servicio?.costo || 0),
+                    monto: Number(montoManual),
                     metodo: metodoPago,
                     metodoPago,
                     facturacion,
@@ -151,8 +176,13 @@ export default function Pagos() {
     };
 
     const registrarMulta = async () => {
-        if (!citaMulta || Number(montoMulta) <= 0) {
-            setError('Selecciona una cita e indica un monto válido para la multa.');
+        if (!citaMulta) {
+            setError('Selecciona la cita de la multa.');
+            return;
+        }
+        const problemaMonto = errorMonto(montoMulta);
+        if (problemaMonto) {
+            setError(problemaMonto);
             return;
         }
         setGuardandoMulta(true);
@@ -214,14 +244,52 @@ export default function Pagos() {
                     {exito}
                 </Alert>
             )}
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ justifyContent: 'space-between', mb: 2 }}>
+            <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                useFlexGap
+                spacing={2}
+                sx={{ justifyContent: 'space-between', mb: 2, flexWrap: 'wrap' }}
+            >
                 <TextField
                     size="small"
-                    fullWidth
                     label="Buscar paciente, servicio, método o facturación"
                     value={busqueda}
                     onChange={(e) => setBusqueda(e.target.value)}
+                    sx={{ flex: 1, minWidth: 260 }}
                 />
+                <TextField
+                    size="small"
+                    type="date"
+                    label="Fecha de registro"
+                    value={fechaDesde}
+                    onChange={(e) => setFechaDesde(e.target.value)}
+                    helperText={fechaDesde && !fechaHasta ? 'Pagos de ese día' : ' '}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: sumarDiasISO(fechaHasta, -1) || undefined } }}
+                    sx={{ minWidth: 170 }}
+                />
+                <TextField
+                    size="small"
+                    type="date"
+                    label="Hasta (opcional)"
+                    value={fechaHasta}
+                    onChange={(e) => setFechaHasta(e.target.value)}
+                    error={Boolean(errorFechas)}
+                    helperText={errorFechas || ' '}
+                    slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: sumarDiasISO(fechaDesde, 1) || undefined } }}
+                    sx={{ minWidth: 170 }}
+                />
+                {(fechaDesde || fechaHasta) && (
+                    <Button
+                        size="small"
+                        onClick={() => {
+                            setFechaDesde('');
+                            setFechaHasta('');
+                        }}
+                        sx={{ alignSelf: 'flex-start', mt: 0.5, whiteSpace: 'nowrap' }}
+                    >
+                        Quitar fechas
+                    </Button>
+                )}
                 <Paper variant="outlined" sx={{ p: 1.5, minWidth: 180 }}>
                     <Typography variant="caption" color="text.secondary">
                         Total filtrado
@@ -267,7 +335,9 @@ export default function Pagos() {
                                     <Chip size="small" label={metodoLegible(p.metodo)} />
                                 </TableCell>
                                 <TableCell>
-                                    {p.requiereFactura || p.facturacion ? `${p.nombreFacturacion || p.facturacionDetalle?.nombreFacturar || 'Sí'}` : 'No requiere'}
+                                    {p.requiereFactura || p.facturacion
+                                        ? `${p.nombreFacturacion || p.facturacionDetalle?.nombreFacturar || 'Sí'}`
+                                        : 'No requiere'}
                                 </TableCell>
                                 <TableCell align="right">
                                     <strong>${Number(p.monto || 0).toFixed(2)}</strong>
@@ -277,7 +347,7 @@ export default function Pagos() {
                         {!filtrados.length && (
                             <TableRow>
                                 <TableCell colSpan={7} align="center">
-                                    No hay pagos que coincidan con la búsqueda.
+                                    No hay pagos que coincidan con la búsqueda o las fechas.
                                 </TableCell>
                             </TableRow>
                         )}
@@ -306,14 +376,7 @@ export default function Pagos() {
                                 ))}
                             </Select>
                         </FormControl>
-                        <TextField
-                            fullWidth
-                            type="number"
-                            label="Monto a pagar"
-                            inputProps={{ min: 0.01, step: 0.01 }}
-                            value={montoManual}
-                            onChange={(e) => setMontoManual(e.target.value)}
-                        />
+                        <CampoDinero label="Monto a pagar" value={montoManual} onChange={setMontoManual} />
                         <FormControl fullWidth>
                             <InputLabel id="metodo-pago-label">Método de pago</InputLabel>
                             <Select
@@ -340,9 +403,8 @@ export default function Pagos() {
                                     fullWidth
                                     label="Nombre de facturación"
                                     value={nombreFacturacion}
-                                    helperText="Solo el nombre, sin RFC ni otros datos"
                                     inputProps={{ maxLength: 300 }}
-                                    onChange={(e) => setNombreFacturacion(e.target.value.toUpperCase())}
+                                    onChange={(e) => setNombreFacturacion(limpiarSoloNombre(e.target.value))}
                                 />
                             </>
                         )}
@@ -373,15 +435,7 @@ export default function Pagos() {
                                 ))}
                             </Select>
                         </FormControl>
-                        <TextField
-                            fullWidth
-                            required
-                            type="number"
-                            label="Monto de la multa"
-                            inputProps={{ min: 1, step: 0.01 }}
-                            value={montoMulta}
-                            onChange={(e) => setMontoMulta(e.target.value)}
-                        />
+                        <CampoDinero label="Monto de la multa" value={montoMulta} onChange={setMontoMulta} />
                     </Stack>
                 </DialogContent>
                 <DialogActions>

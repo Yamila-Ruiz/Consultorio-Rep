@@ -6,6 +6,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import { hoyUTC } from '../utils/fechas';
+import { esTextoSoloLetras } from '../utils/nombreUsuario';
 
 type MetodoEnum = 'EFECTIVO' | 'TARJETA_DE_DEBITO' | 'TARJETA_DE_CREDITO' | 'TRANSFERENCIA';
 
@@ -30,14 +31,14 @@ const normalizarMetodo = (m: unknown) =>
 export const metodoLegible = (m: string) => String(m).replace(/_/g, ' ');
 
 /**
- * Valida el nombre de facturación: SOLO nombre (letras, espacios y . ' -entre palabras-), en mayúsculas.
+ * Valida el nombre de facturación: SOLO letras, letras acentuadas y espacios (sin números ni caracteres especiales).
  * Rechaza dígitos para impedir que se concatene un RFC u otros datos.
  * @returns Nombre limpio o `null` si no es válido.
  */
 const limpiarNombreFacturacion = (valor: unknown): string | null => {
     const nombre = String(valor ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
     if (!nombre || nombre.length > 300) return null;
-    if (!/^[A-ZÁÉÍÓÚÜÑ.,'&\s]+$/.test(nombre)) return null;
+    if (!esTextoSoloLetras(nombre)) return null;
     return nombre;
 };
 

@@ -20,10 +20,15 @@ export const normalizarTexto = (valor: unknown): string =>
 /**
  * Valida nombres y apellidos de personas: no permite dígitos (`0-9`) ni caracteres ajenos a nombres.
  */
-export const esNombrePersonaValido = (valor: unknown): boolean => {
-    const texto = normalizarTexto(valor);
-    return texto.length > 0 && !/\d/.test(texto) && /^[A-ZÁÉÍÓÚÜÑ\s.'-]+$/.test(texto);
-};
+export const esNombrePersonaValido = (valor: unknown): boolean => esTextoSoloLetras(valor);
+
+/**
+ * Regla para todo texto capturado (nombres, apellidos, especialidad, servicio, descripción, facturación):
+ * solo letras, letras acentuadas (Á É Í Ó Ú Ü Ñ) y espacios entre palabras; sin números ni caracteres especiales.
+ */
+export function esTextoSoloLetras(valor: unknown): boolean {
+    return /^[A-ZÁÉÍÓÚÜÑ]+( [A-ZÁÉÍÓÚÜÑ]+)*$/.test(normalizarTexto(valor));
+}
 
 /** Prefijo del usuario de acceso por rol (formato de los datos existentes: `recep.laura`, `ter.carlos`). */
 const PREFIJO_USUARIO: Record<RolPersonal, string> = { TERAPEUTA: 'ter', RECEPCIONISTA: 'recep' };

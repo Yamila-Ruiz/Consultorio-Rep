@@ -39,7 +39,7 @@ import {
     IconUserPlus
 } from '@tabler/icons-react';
 import PageCard from '../../components/PageCard.jsx';
-import { cumplePoliticaPassword, esNombrePersonaValido, limpiarSoloNombre, previewUsuario, usuarioEnEdicion } from '../../utils/formato.js';
+import { cumplePoliticaPassword, esNombrePersonaValido, fechaBajaTexto, limpiarSoloNombre, previewUsuario, usuarioEnEdicion } from '../../utils/formato.js';
 import { getStoredUser } from '../../utils/session.js';
 
 const resumenCitasDeBaja = (citas) =>
@@ -683,7 +683,7 @@ export default function Terapeutas() {
         <PageCard
             title="Terapeutas y Disponibilidad"
             secondary={
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                     <Button variant="outlined" color="primary" startIcon={<IconClock size={18} />} onClick={abrirModalNuevoSlot}>
                         Agregar Horario
                     </Button>
@@ -853,6 +853,9 @@ export default function Terapeutas() {
                                     <TableCell>
                                         <strong>Usuario</strong>
                                     </TableCell>
+                                    <TableCell>
+                                        <strong>Fecha de baja</strong>
+                                    </TableCell>
                                     <TableCell align="right">
                                         <strong>Acciones</strong>
                                     </TableCell>
@@ -868,6 +871,7 @@ export default function Terapeutas() {
                                         <TableCell>{(t.especialidad || '').toUpperCase()}</TableCell>
                                         <TableCell>{formatearTelefono(t.contactoTelefonico)}</TableCell>
                                         <TableCell className="texto-original">{t.usuario?.nombreUsuario || '—'}</TableCell>
+                                        <TableCell>{fechaBajaTexto(t.fechaBaja)}</TableCell>
                                         <TableCell align="right">
                                             <Tooltip title="Reactivar terapeuta">
                                                 <IconButton size="small" color="success" onClick={() => handleReactivarTerapeuta(t)}>
@@ -879,7 +883,7 @@ export default function Terapeutas() {
                                 ))}
                                 {terapeutasInactivos.length === 0 && (
                                     <TableRow>
-                                        <TableCell colSpan={8} align="center">
+                                        <TableCell colSpan={9} align="center">
                                             No hay terapeutas dados de baja.
                                         </TableCell>
                                     </TableRow>
@@ -895,14 +899,14 @@ export default function Terapeutas() {
             {/* Calendario de Horarios de Disponibilidad */}
             <Stack
                 direction={{ xs: 'column', md: 'row' }}
-                justifyContent="space-between"
-                alignItems={{ xs: 'stretch', md: 'center' }}
+               
+               
                 spacing={2}
-                sx={{ mb: 2.5 }}
+                sx={{ alignItems: { xs: 'stretch', md: 'center' }, justifyContent: 'space-between', mb: 2.5 }}
             >
                 <Typography variant="h4">Horarios de Disponibilidad Registrados</Typography>
 
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}>
                     <TextField
                         select
                         size="small"
@@ -935,9 +939,9 @@ export default function Terapeutas() {
             </Stack>
 
             <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
-                <Grid container spacing={3} alignItems="flex-start">
+                <Grid container spacing={3} sx={{ alignItems: 'flex-start' }}>
                     <Grid size={{ xs: 12, md: 5 }}>
-                        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2, px: 1 }}>
+                        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2, px: 1 }}>
                             <IconButton size="small" disabled={esPrimerMesPermitido} onClick={() => cambiarMesSlots(-1)}>
                                 <IconChevronLeft size={18} />
                             </IconButton>
@@ -1044,15 +1048,15 @@ export default function Terapeutas() {
                                                         bgcolor: disponible ? 'success.lighter' : 'action.hover'
                                                     }}
                                                 >
-                                                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.5 }}>
-                                                        <Stack direction="row" spacing={0.75} alignItems="center">
+                                                    <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 0.5 }}>
+                                                        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
                                                             <IconClock size={16} />
                                                             <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
                                                                 {`${horaInicio} - ${horaFin}`}
                                                             </Typography>
                                                         </Stack>
 
-                                                        <Stack direction="row" spacing={0.5} alignItems="center">
+                                                        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                                                             <Chip label={disponible ? 'DISPONIBLE' : 'OCUPADO'} color={disponible ? 'success' : 'default'} size="small" />
                                                             {disponible && (
                                                                 <Tooltip title="Eliminar horario">
@@ -1285,7 +1289,7 @@ export default function Terapeutas() {
                                 <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
                                     Selecciona los días de la semana (bloques automáticos de 1 hora):
                                 </Typography>
-                                <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}>
+                                <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
                                     {DIAS_BOTONES.map((d) => {
                                         const seleccionado = formRecurrente.diasSeleccionados.includes(d.id);
                                         return (

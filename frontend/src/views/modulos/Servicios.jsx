@@ -28,6 +28,7 @@ import {
 import { IconArrowLeft, IconEdit, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import PageCard from '../../components/PageCard.jsx';
 import { getStoredUser } from '../../utils/session.js';
+import { fechaBajaTexto } from '../../utils/formato.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
@@ -278,6 +279,9 @@ export default function Servicios() {
                                     <TableCell align="right">
                                         <strong>Precio</strong>
                                     </TableCell>
+                                    <TableCell>
+                                        <strong>Fecha de baja</strong>
+                                    </TableCell>
                                     <TableCell align="right">
                                         <strong>Acciones</strong>
                                     </TableCell>
@@ -290,6 +294,7 @@ export default function Servicios() {
                                         <TableCell>{(s.nombre || '').toUpperCase()}</TableCell>
                                         <TableCell>{(s.descripcion || '').toUpperCase()}</TableCell>
                                         <TableCell align="right">${Number(s.precio ?? s.costo ?? 0).toFixed(2)}</TableCell>
+                                        <TableCell>{fechaBajaTexto(s.fechaBaja)}</TableCell>
                                         <TableCell align="right">
                                             <Tooltip title="Reactivar servicio">
                                                 <IconButton size="small" color="success" onClick={() => handleReactivar(s)}>
@@ -301,7 +306,7 @@ export default function Servicios() {
                                 ))}
                                 {serviciosInactivos.length === 0 && (
                                     <TableRow>
-                                        <TableCell colSpan={5} align="center">
+                                        <TableCell colSpan={6} align="center">
                                             No hay servicios inactivos.
                                         </TableCell>
                                     </TableRow>

@@ -1,6 +1,7 @@
 // --- src/controllers/servicios.controller.ts ---
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
+import { hoyUTC } from '../utils/fechas';
 
 export const getServicios = async (_req: Request, res: Response) => {
     try {
@@ -43,7 +44,15 @@ export const updateServicio = async (req: Request, res: Response) => {
         if (nombre !== undefined) data.nombre = String(nombre).trim().toUpperCase();
         if (descripcion !== undefined) data.descripcion = String(descripcion).trim().toUpperCase();
         if (costo !== undefined || precio !== undefined) data.costo = Number(costo ?? precio);
-        if (activo !== undefined) data.activo = Boolean(activo);
+        if (activo !== undefined) {
+            data.activo = Boolean(activo);
+            // Reactivar limpia la fecha de baja; dar de baja la registra (si no la tenía ya)
+            if (data.activo) data.fechaBaja = null;
+            else {
+                const actual = await prisma.servicio.findUnique({ where: { idServicio: id } });
+                if (actual?.activo) data.fechaBaja = hoyUTC();
+            }
+        }
 
         const actualizado = await prisma.servicio.update({ where: { idServicio: id }, data });
         res.json({ ...actualizado, precio: actualizado.costo });
@@ -56,7 +65,7 @@ export const updateServicio = async (req: Request, res: Response) => {
 export const deleteServicio = async (req: Request, res: Response) => {
     const id = Number(req.params.id);
     try {
-        await prisma.servicio.update({ where: { idServicio: id }, data: { activo: false } });
+        await prisma.servicio.update({ where: { idServicio: id }, data: { activo: false, fechaBaja: hoyUTC() } });
         res.json({ mensaje: 'Servicio dado de baja correctamente' });
     } catch (error) {
         console.error('Error al eliminar servicio:', error);

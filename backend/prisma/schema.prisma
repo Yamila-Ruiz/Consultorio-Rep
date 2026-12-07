@@ -35,6 +35,8 @@ model terapeuta {
   contactoTelefonico String               @db.VarChar(13)
   especialidad       String               @db.VarChar(100)
   activo             Boolean              @default(true)
+  /// Fecha en que se dio de baja (NULL si está activo)
+  fechaBaja          DateTime?            @db.Date
   idUsuario          Int                  @unique(map: "UQ_Terapeuta_Usuario")
   paciente           paciente[]
   slotdisponibilidad slotdisponibilidad[]
@@ -50,6 +52,8 @@ model paciente {
   contactoTelefonico String    @db.VarChar(13)
   estado             Boolean   @default(true)
   fechaRegistro      DateTime  @db.Date
+  /// Fecha en que se dio de baja (NULL si está activo)
+  fechaBaja          DateTime? @db.Date
   idTerapeuta        Int
   cita               cita[]
   terapeuta          terapeuta @relation(fields: [idTerapeuta], references: [idTerapeuta], onUpdate: Restrict, map: "FK_Paciente_Terapeuta")
@@ -63,6 +67,8 @@ model servicio {
   costo       Decimal @db.Decimal(10, 2)
   descripcion String  @db.VarChar(100)
   activo      Boolean @default(true)
+  /// Fecha en que se dio de baja (NULL si está activo)
+  fechaBaja   DateTime? @db.Date
   cita        cita[]
 }
 

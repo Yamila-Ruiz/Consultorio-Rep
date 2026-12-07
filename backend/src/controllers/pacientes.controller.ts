@@ -175,6 +175,8 @@ export const updatePaciente = async (req: Request, res: Response) => {
         }
 
         const estadoFinal = estado !== undefined ? Boolean(estado) : activo !== undefined ? Boolean(activo) : actual.estado;
+        // Fecha de baja: se registra al pasar de activo a baja y se limpia al reactivar
+        const fechaBaja = estadoFinal ? null : actual.estado ? hoyUTC() : actual.fechaBaja;
 
         const actualizado = await prisma.paciente.update({
             where: { idPaciente: id },
@@ -186,6 +188,7 @@ export const updatePaciente = async (req: Request, res: Response) => {
                 contactoTelefonico: datos.telefono!,
                 idTerapeuta: idTerapeuta !== undefined && idTerapeuta !== '' ? Number(idTerapeuta) : actual.idTerapeuta,
                 estado: estadoFinal,
+                fechaBaja,
                 fechaRegistro: nuevaFechaRegistro
             }
         });
@@ -198,7 +201,7 @@ export const updatePaciente = async (req: Request, res: Response) => {
 
 /**
  * DELETE /api/pacientes/:id
- * Baja lógica (`estado = false`); se conserva el historial de citas y pagos.
+ * Baja lógica (`estado = false`) registrando la fecha de baja; se conserva el historial de citas y pagos.
  */
 export const deletePaciente = async (req: Request, res: Response) => {
     if (obtenerRolSolicitante(req) === 'TERAPEUTA') {
@@ -206,7 +209,7 @@ export const deletePaciente = async (req: Request, res: Response) => {
     }
     const id = Number(req.params.id);
     try {
-        await prisma.paciente.update({ where: { idPaciente: id }, data: { estado: false } });
+        await prisma.paciente.update({ where: { idPaciente: id }, data: { estado: false, fechaBaja: hoyUTC() } });
         res.json({ mensaje: 'Paciente dado de baja correctamente' });
     } catch (error) {
         console.error('Error al dar de baja paciente:', error);

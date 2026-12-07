@@ -40,7 +40,7 @@ import {
 import PageCard from '../../components/PageCard.jsx';
 import { apiHeaders, getStoredUser } from '../../utils/session.js';
 import { colorTerapeuta } from '../../utils/colores.js';
-import { esNombrePersonaValido, limpiarSoloNombre } from '../../utils/formato.js';
+import { esNombrePersonaValido, fechaBajaTexto, limpiarSoloNombre } from '../../utils/formato.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
@@ -207,7 +207,7 @@ export default function Pacientes() {
         if (!p.ultimaCitaAgendada) return 'SIN CITAS';
         const futura = p.ultimaCitaAgendada >= obtenerFechaLocalISO();
         return (
-            <Stack direction="row" spacing={1} alignItems="center">
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                 <span>{p.ultimaCitaAgendada}</span>
                 <Chip size="small" variant="outlined" color={futura ? 'primary' : 'default'} label={futura ? 'PRÓXIMA' : 'PASADA'} />
             </Stack>
@@ -483,7 +483,7 @@ export default function Pacientes() {
                                 {muestraUltimaCita && <TableCell>{celdaUltimaCita(p)}</TableCell>}
                                 {(esAdmin || esRecepcionista) && (
                                     <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
-                                        <Stack direction="row" spacing={0.5} justifyContent="center">
+                                        <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'center' }}>
                                             <Tooltip title="Modificar">
                                                 <IconButton size="small" color="primary" onClick={() => abrirEditar(p)}>
                                                     <IconEdit size={18} />
@@ -543,6 +543,9 @@ export default function Pacientes() {
                                             <strong>ÚLTIMA CITA AGENDADA</strong>
                                         </TableCell>
                                     )}
+                                    <TableCell>
+                                        <strong>FECHA DE BAJA</strong>
+                                    </TableCell>
                                     <TableCell align="center">
                                         <strong>ACCIONES</strong>
                                     </TableCell>
@@ -558,6 +561,7 @@ export default function Pacientes() {
                                         <TableCell>{p.fechaRegistro ? String(p.fechaRegistro).slice(0, 10) : '—'}</TableCell>
                                         <TableCell>{chipTerapeuta(p.terapeuta)}</TableCell>
                                         {muestraUltimaCita && <TableCell>{celdaUltimaCita(p)}</TableCell>}
+                                        <TableCell>{fechaBajaTexto(p.fechaBaja)}</TableCell>
                                         <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
                                             {esAdmin && (
                                                 <Tooltip title="Modificar">
@@ -576,7 +580,7 @@ export default function Pacientes() {
                                 ))}
                                 {pacientesInactivos.length === 0 && (
                                     <TableRow>
-                                        <TableCell colSpan={8} align="center">
+                                        <TableCell colSpan={9} align="center">
                                             No hay pacientes dados de baja.
                                         </TableCell>
                                     </TableRow>
@@ -645,7 +649,6 @@ export default function Pacientes() {
                                         input: { notched: true },
                                         htmlInput: limitesFechaNacimiento()
                                     }}
-                                    helperText={`Edad permitida: ${EDAD_MINIMA} a ${EDAD_MAXIMA} años`}
                                     value={form.fechaNacimiento}
                                     onChange={(e) => setForm({ ...form, fechaNacimiento: e.target.value })}
                                 />
@@ -668,7 +671,6 @@ export default function Pacientes() {
                                     label="Fecha de registro"
                                     slotProps={{ inputLabel: { shrink: true } }}
                                     disabled={!esAdmin}
-                                    helperText={esAdmin ? '' : 'Asignada automáticamente; solo el Administrador puede modificarla'}
                                     value={form.fechaRegistro || obtenerFechaLocalISO()}
                                     onChange={(e) => setForm({ ...form, fechaRegistro: e.target.value })}
                                 />

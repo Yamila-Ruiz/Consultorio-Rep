@@ -108,7 +108,7 @@ const aplicarBajaTerapeuta = async (
         data: { estado: false }
     });
 
-    await tx.terapeuta.update({ where: { idTerapeuta }, data: { activo: false } });
+    await tx.terapeuta.update({ where: { idTerapeuta }, data: { activo: false, fechaBaja: hoyUTC() } });
     return resumen;
 };
 
@@ -208,7 +208,7 @@ export const updateTerapeuta = async (req: Request, res: Response) => {
             if (actual.activo && !nuevoActivo) {
                 resumen = await aplicarBajaTerapeuta(tx, id, idTerapeutaDestino ? Number(idTerapeutaDestino) : undefined);
             } else if (!actual.activo && nuevoActivo) {
-                await tx.terapeuta.update({ where: { idTerapeuta: id }, data: { activo: true } });
+                await tx.terapeuta.update({ where: { idTerapeuta: id }, data: { activo: true, fechaBaja: null } });
                 await reabrirAgendaFutura(tx, id);
             }
 

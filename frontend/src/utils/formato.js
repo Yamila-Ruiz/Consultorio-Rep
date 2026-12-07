@@ -108,3 +108,9 @@ export const esNombrePersonaValido = (valor) => {
     const texto = String(valor || '').trim().toUpperCase();
     return texto.length > 0 && !/\d/.test(texto) && /^[A-ZÁÉÍÓÚÜÑ\s.'-]+$/.test(texto);
 };
+
+/**
+ * Fecha de baja (`fechaBaja`, columna DATE) en `YYYY-MM-DD`.
+ * Los registros dados de baja antes de que existiera la columna no la tienen: se muestra "SIN REGISTRO".
+ */
+export const fechaBajaTexto = (fechaBaja) => (fechaBaja ? String(fechaBaja).slice(0, 10) : 'SIN REGISTRO');
